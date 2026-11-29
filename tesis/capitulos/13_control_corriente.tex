@@ -259,7 +259,7 @@ El ACS712 de 20 A entrega 2.5 V $\pm$ 0.1 V/A con alimentación de 5 V \cite{acs
 
 \subsection{Modelo de Simulink}
 \label{sec:cc_simulink}
-El modelo \code{Control_Corriente_FFB.slx} (carpeta \code{modelizacion motor 775/Control_Corriente}) toma una copia del subsistema \emph{Motor DC} validado en la Subsección~\ref{sec:motor775_validacion} y cierra el lazo a su alrededor. \code{MotorModeloFFB.slx} no se modificó. El modelo se genera con el script \code{Crear_Modelo_Control.m}, de modo que la construcción es reproducible.
+El modelo \code{Control_Corriente_FFB.slx} (carpeta \code{modelizacion motor 775/Modelado_Motor_DC/Control_Corriente}) toma una copia del subsistema \emph{Motor DC} validado en la Subsección~\ref{sec:motor775_validacion} y cierra el lazo a su alrededor. \code{MotorModeloFFB.slx} no se modificó. El modelo se genera con el script \code{Crear_Modelo_Control.m}, de modo que la construcción es reproducible.
 
 \textbf{Lectura de la Figura~\ref{fig:cc_modelo}.} La señal recorre el diagrama de izquierda a derecha y vuelve por el sensor. La tabla siguiente explica cada bloque, su parámetro y el motivo por el que está.
 
