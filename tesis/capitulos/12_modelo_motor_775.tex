@@ -47,7 +47,14 @@ Los ensayos se hicieron con el motor fuera del yugo, sin reductora, siguiendo el
 
 \subsection{Ensayo 1: rotor bloqueado ($R$, caída en escobillas y $K_t$)}
 \label{sec:motor775_e1}
-Con el eje trabado ($\omega = 0$) y en régimen estacionario ($di/dt = 0$), la Ecuación~\eqref{eq:motor775_electrica} se reduce a $v = R\,i + V_{esc}$, donde $V_{esc}$ es una caída fija en escobillas, y el torque medido en la celda es $\tau = K_t\,i + \tau_0$. Se tomaron 8 corrientes entre 0.66 y 3.3 A, en 4 mediciones por sentido de giro, con el BTS7960 regulando la corriente. Por cada medición se ajustaron rectas por mínimos cuadrados.
+Con el eje trabado ($\omega = 0$) y en régimen estacionario ($di/dt = 0$), la Ecuación~\eqref{eq:motor775_electrica} se reduce a $v = R\,i + V_{esc}$, donde $V_{esc}$ es una caída fija en escobillas, y el torque medido en la celda es $\tau = K_t\,i + \tau_0$. Se tomaron 8 corrientes entre 0.66 y 3.3 A, en 4 mediciones por sentido de giro, con el BTS7960 regulando la corriente. Por cada medición se ajustaron rectas por mínimos cuadrados. El montaje se muestra en la Figura~\ref{fig:motor775_foto_e1}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.7\textwidth]{figuras/motor775/foto_ensayo1.jpg}
+\caption{Montaje del Ensayo 1: motor trabado en su soporte, con el brazo de palanca apoyado sobre la celda de carga. Se ven la fuente de 24 V, el BTS7960, el ACS712, el microcontrolador y el multímetro conectado a los bornes del motor.}
+\label{fig:motor775_foto_e1}
+\end{figure}
 
 \begin{center}
 \begin{tabular}{lcc}\toprule
@@ -100,7 +107,14 @@ $R$ del cobre aumenta con la temperatura según $R(T) = R_0\,[1 + 0.00393\,(T - 
 
 \subsection{Ensayo 2 y medición en vacío: $K_e$}
 \label{sec:motor775_ke}
-\textbf{Ensayo 2, motor como generador.} El eje del motor se arrastró con un taladro, con los bornes abiertos. Sin corriente, $v = K_e\,\omega$ y no intervienen $R$ ni las escobillas. Se tomaron 5 velocidades entre 345 y 1555 rpm en 4 mediciones por sentido. Resultado: $K_e = 0.02251$ V$\cdot$s/rad, con 0.4\% de diferencia entre sentidos y ordenada $\approx 0$.
+\textbf{Ensayo 2, motor como generador.} El eje del motor se arrastró con un taladro, con los bornes abiertos. Sin corriente, $v = K_e\,\omega$ y no intervienen $R$ ni las escobillas. Se tomaron 5 velocidades entre 345 y 1555 rpm en 4 mediciones por sentido. Resultado: $K_e = 0.02251$ V$\cdot$s/rad, con 0.4\% de diferencia entre sentidos y ordenada $\approx 0$. El montaje se muestra en la Figura~\ref{fig:motor775_foto_e2}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.7\textwidth]{figuras/motor775/foto_ensayo2.jpg}
+\caption{Montaje del Ensayo 2: el taladro arrastra el eje del motor, que funciona como generador con los bornes abiertos. En el extremo opuesto del eje está el tacómetro óptico.}
+\label{fig:motor775_foto_e2}
+\end{figure}
 
 \textbf{Medición en vacío, motor como motor.} Con el motor girando libre, alimentado desde la fuente entre 2 y 10 V (794 a 4254 rpm), se midieron $v$, $i$ y $n$. En régimen estacionario, $e_a = v - R\,i$ y $K_e$ es la pendiente de $e_a$ en función de $\omega$. Resultado: $K_e = 0.02178$ V$\cdot$s/rad (horario 0.02169, antihorario 0.02187; 0.8\% de diferencia), con $R^2 = 0.99999$. En vacío la corriente es de 0.25 a 0.35 A y el término $R\,i$ es pequeño frente a $v$: recalculando con $R = 0$, 0.686 o 0.787 $\Omega$, $K_e$ solo varía entre 0.0217 y 0.0220.
 
@@ -123,7 +137,14 @@ Los dos métodos de $K_e$ difieren en 3.2\%, y la diferencia no la explican ni $
 \label{sec:motor775_e3}
 \textbf{Modelo de rozamiento.} Se usa el modelo estático clásico de rozamiento seco (Coulomb) más viscoso, con un rozamiento estático de despegue mayor que el seco en movimiento \cite{armstrong1994}. Es el que aparece en la Ecuación~\eqref{eq:motor775_mecanica}: $\tau_c\operatorname{sgn}(\omega) + B\,\omega$ con el eje girando, y $\tau_f$ (Subsección~\ref{sec:motor775_e5}) como torque necesario para que empiece a girar. El efecto Stribeck y la dinámica de pre-deslizamiento que describe la misma referencia no se modelan.
 
-\textbf{Ensayo.} Girando libre en régimen estacionario, $d\omega/dt = 0$ y $\tau_L = 0$, de modo que la Ecuación~\eqref{eq:motor775_mecanica} se reduce a $K_t\,I_0 = \tau_c + B\,\omega$, con $I_0$ la corriente de vacío: $\tau_c$ es la ordenada y $B$ la pendiente de la recta $K_t I_0$ en función de $\omega$. Se alimentó el motor con el BTS7960 en 7 escalones de ciclo de trabajo, de 28\% a 100\% (2507 a 10271 rpm), con unos 25 s en cada uno. Se hicieron dos mediciones por sentido de giro, registrando $I_0$ con el ACS712 cada 100 ms y la velocidad con el tacómetro. Se ajustó una recta por mínimos cuadrados a cada medición y se promediaron las cuatro:
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.3\textwidth]{figuras/motor775/foto_ensayo3.jpg}
+\caption{Montaje del Ensayo 3: motor girando libre, con el tacómetro óptico en el extremo del eje. Los datos se registran en la PC.}
+\label{fig:motor775_foto_e3}
+\end{figure}
+
+\textbf{Ensayo.} Girando libre en régimen estacionario, $d\omega/dt = 0$ y $\tau_L = 0$, de modo que la Ecuación~\eqref{eq:motor775_mecanica} se reduce a $K_t\,I_0 = \tau_c + B\,\omega$, con $I_0$ la corriente de vacío: $\tau_c$ es la ordenada y $B$ la pendiente de la recta $K_t I_0$ en función de $\omega$. Se alimentó el motor con el BTS7960 en 7 escalones de ciclo de trabajo, de 28\% a 100\% (2507 a 10271 rpm), con unos 25 s en cada uno. Se hicieron dos mediciones por sentido de giro, registrando $I_0$ con el ACS712 cada 100 ms y la velocidad con el tacómetro (Figura~\ref{fig:motor775_foto_e3}). Se ajustó una recta por mínimos cuadrados a cada medición y se promediaron las cuatro:
 \begin{center}
 \begin{tabular}{lccc}\toprule
 Ajuste & $\tau_c$ [N$\cdot$m] & $B$ [N$\cdot$m$\cdot$s/rad] & $R^2$\\\midrule
