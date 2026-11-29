@@ -39,3 +39,8 @@ tesis/auditoria_c182rg/fuentes/R182_1978_POH.pdf
 
 tesis/main.pdf
 tesis/guia_firmware.pdf
+
+# Caches de MATLAB/Simulink (se regeneran solos)
+slprj/
+*.slxc
+*.asv
