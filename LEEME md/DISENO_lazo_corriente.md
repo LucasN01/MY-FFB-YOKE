@@ -9,7 +9,7 @@ Fundamento: tesis, capitulo 13 (`tesis/capitulos/13_control_corriente.tex`) y su
 
 | # | Condicion | Quien |
 |---|---|---|
-| P1 | Reductoras montadas (roll 1:13,7; pitch 1:19,2) y `Caracterizar_Motor.m` repetido en ambos ejes: R, L, Ke, J, Tc, B, relacion | usuario + Claude |
+| P1 | Reductoras montadas (roll 1:13,7; pitch 1:19,2) y `Caracterizar_Motor.m` con `cm.reductora = true` en ambos ejes (barrido corto, eje de salida libre, velocidad por AS5600): R, L y Ke del motor solo; J, Tc y B del conjunto; control de la relacion por Ke. PITCH: antes, R y L del motor. Aparte: corriente de despegue con reductora y, recomendado, rendimiento con la celda. `Comparar_Motor_Modelo.m` compara cada caso con su modelo | usuario + Claude |
 | P2 | `Parametros_Motor_FFB.m`, `Parametros_Control.m`, `J_eje` e `I_FS` actualizados; `Verificar_Control` y `Estabilidad_Control` corridos de nuevo | Claude |
 | P3 | ACS712 de 20 A en serie con **el cable del motor**; divisor 4,7k/6,8k y 2,2 nF junto al pin; GP26 roll, GP27 pitch, GP28 = 5 V del sensor con igual divisor. Limitador (Schottky a 3,3 V) en los tres pines: sin la resistencia de 6,8k el pin recibiria 5 V. Preferible 0,1 % en los divisores | usuario |
 | P4 | Resistencia a masa (pull-down, hasta 8,2k por la errata E9 del RP2350) en R_EN/L_EN y en los 4 PWM: con la Pico en reset el puente queda deshabilitado | usuario |
