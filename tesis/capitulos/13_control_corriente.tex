@@ -7,7 +7,7 @@ El torque de un motor de corriente continua de imán permanente es proporcional 
 
 Esta sección desarrolla el diseño de ese lazo de corriente: la conversión del comando en amperes, el cálculo del controlador según el apunte de la cátedra de Electrónica de Potencia \cite{oros2010}, su paso a tiempo discreto y su verificación en MATLAB y Simulink con el motor caracterizado en la Sección~\ref{sec:motor775}. El requisito principal es temporal: el lazo de efectos entrega un comando nuevo cada 2 ms, y la corriente debe alcanzar cada valor antes de que llegue el siguiente.
 
-\textbf{Estado.} El diseño está calculado y simulado, pero no implementado en el firmware ni ensayado. Del hardware, se midió en banco el pulso que entrega el driver (Subsección~\ref{sec:cc_driver}) y se ensayó el motor en lazo abierto con comandos cada 2 ms (Subsección~\ref{sec:cc_banco}). El firmware actual aplica el comando directamente como ciclo de trabajo a 490 Hz. Los resultados del lazo cerrado son, por lo tanto, de simulación, y se señalan como supuestos los valores que no provienen de una medición. Las corrientes máximas de cada eje son una propuesta a validar con la reductora.
+\textbf{Estado.} El diseño está calculado, simulado y validado en banco, pero no implementado en el firmware del yoke. En banco se midió el pulso que entrega el driver (Subsección~\ref{sec:cc_driver}), se ensayó el motor en lazo abierto con comandos cada 2 ms (Subsección~\ref{sec:cc_banco}) y se ejecutó el lazo de corriente en un Arduino Pro Micro con el motor trabado (Subsección~\ref{sec:cc_banco_pi}). El firmware actual aplica el comando directamente como ciclo de trabajo a 490 Hz. Se señalan como supuestos los valores que no provienen de una medición. Las corrientes máximas de cada eje son una propuesta a validar con la reductora.
 
 \subsection{Origen de la información}
 \label{sec:cc_fuentes}
@@ -373,7 +373,8 @@ Archivo & Función\\\midrule
 \code{Crear_Modelo_Control.m} & Genera el modelo copiando el bloque \emph{Motor DC}\\
 \code{driver_bts7960.m} & Curva medida del driver: pulso pedido y pulso efectivo\\
 \code{Frecuencia_PWM.m} & Compara 5, 10 y 20 kHz con el driver ideal, la curva medida y la compensación (Subsección~\ref{sec:cc_driver})\\
-\code{Capturar_Vuelo.m}, \code{Comparar_Vuelo.m}, \code{Figuras_Banco.m} & Ensayo en banco con comandos cada 2 ms, comparación con \code{Control_Corriente_Medicion.slx} y figuras (Subsección~\ref{sec:cc_banco})\\\bottomrule
+\code{Capturar_Vuelo.m}, \code{Comparar_Vuelo.m}, \code{Figuras_Banco.m} & Ensayo en banco con comandos cada 2 ms, comparación con \code{Control_Corriente_Medicion.slx} y figuras (Subsección~\ref{sec:cc_banco})\\
+\code{Figuras_Banco_PI.m} & Figuras de la compensación y del lazo de corriente en el Pro Micro (Subsección~\ref{sec:cc_banco_pi})\\\bottomrule
 \end{tabular}
 \end{center}
 Se usan MATLAB R2021a, Simulink y Control System Toolbox (\code{tf}, \code{c2d}, \code{pid}, \code{margin}, \code{stepinfo}, \code{rlocus} y \code{freqresp}) \cite{mathworks_control}. El cálculo central es:
@@ -430,7 +431,16 @@ A 20 kHz no se aplicaron 20 y 25 $\mu$s, que habrían dado más de 8.5 A.
 
 \textbf{Consecuencia a 20 kHz.} El período es de 50 $\mu$s, de modo que los 5.6 $\mu$s sin conducción equivalen a un ciclo de trabajo del 11\%, y los 2.3 $\mu$s de los pulsos largos, a 1.1 V de los 24 V. Sin corregir, las corrientes chicas no se alcanzan: a rotor trabado, un pulso de 8 $\mu$s (16\%), que con un driver ideal daría 4.2 A, dio 1.74 A.
 
-\textbf{Compensación.} El controlador calcula el pulso efectivo que necesita, $t_{ef} = |v^*|\,T_s / V_{B+}$, y pide al driver el pulso $t_{on}$ que, según la curva medida, lo entrega (interpolación lineal de la inversa de la curva, de nueve puntos). En el modelo es el bloque \emph{Compensacion} (Figura~\ref{fig:cc_sim_pwm}), y en el firmware será una tabla del mismo tamaño. La parte de la pérdida que la tabla no represente la corrige el integrador del PI.
+\textbf{Compensación.} El PI calcula la tensión media $v^*$ que necesita el motor. Con un driver ideal bastaría pedir un pulso de $t_{on} = |v^*|\,T_s / V_{B+}$; con el BTS7960 ese pulso llega acortado, y el motor recibe menos tensión que la pedida. La compensación invierte la curva medida: el controlador toma $t_{ef} = |v^*|\,T_s / V_{B+}$ como el pulso \emph{efectivo} que necesita y pide al driver el pulso $t_{on}$ que, según la curva, lo entrega. Por ejemplo, para 6 $\mu$s efectivos (2.9 V a 20 kHz y 24 V) hay que pedir 9.9 $\mu$s; si se pidieran 6 $\mu$s, llegarían 0.43 $\mu$s. La inversa es una tabla con interpolación lineal; el valor nulo se mantiene en cero, y cualquier efectivo mayor que cero pide como mínimo el pulso en que el driver empieza a conducir (5.62 $\mu$s). En el modelo es el bloque \emph{Compensacion} (Figura~\ref{fig:cc_sim_pwm}).
+
+\textbf{Lectura de la Figura~\ref{fig:cc_compensacion}.} A la izquierda, la curva medida con el ejemplo anterior: la línea roja va del efectivo buscado (eje vertical) al pulso que hay que pedir (eje horizontal). A la derecha, el pulso efectivo que se logra en función del buscado: sin compensación no llega nada hasta 5.6 $\mu$s y después queda siempre por debajo; con la compensación coincide con el buscado, salvo la resolución del temporizador (0.125 $\mu$s en el banco). La compensación actúa antes del driver y es independiente del PI: el PI ve una planta lineal, como en el diseño, y su integrador corrige la parte de la pérdida que la tabla no represente (temperatura, corriente, otro módulo).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{figuras/control_corriente/compensacion.png}
+\caption{Compensación del driver: curva medida con un ejemplo (izquierda) y pulso efectivo logrado sin y con compensación (derecha).}
+\label{fig:cc_compensacion}
+\end{figure}
 
 \textbf{Comparación de frecuencias.} Bajar la frecuencia alarga los pulsos y reduce el peso de la pérdida, pero obliga a bajar el cruce del lazo, que sigue la regla $f_c = f_s/20$ (\cite{oros2010}, secc. 7.9.1), y aumenta el rizado (Ecuación~\ref{eq:cc_rizado}). Con \code{Frecuencia_PWM.m} se simuló el lazo de roll con rotor trabado, PWM conmutado y el comando de prueba de la Subsección~\ref{sec:cc_resultados}, a 5, 10 y 20 kHz, con el driver ideal, con la curva medida y con la compensación. La tabla también incluye la compensación con la curva corrida $\pm 1\ \mu$s, para representar un driver que pierda más o menos que el medido.
 
@@ -585,6 +595,52 @@ Los resultados indican que, para transitorios de milisegundos, la inductancia es
 
 \textbf{Consecuencia para el controlador.} Con las ganancias del primer diseño, calculadas para 0.869 $\Omega$ y 0.50 mH, y la planta con $R = 0.88\ \Omega$ y $L = 0.98$ mH (primer ensayo con el eje trabado), la simulación del lazo cerrado sobre la misma secuencia de comandos llegaba en 1.6 ms en el peor salto: cumplía los 2 ms, pero sin margen, porque con una inductancia casi doble el cruce real bajaba a la mitad. Por eso el PI se recalculó con los valores medidos (Subsección~\ref{sec:cc_pi}): $K_p = 5.88$ V/A y $K_i = 5755$ V/(A$\cdot$s), con los que la llegada es de 0.43 ms y de 0.37 a 0.59 ms en el rango de inductancia medido (Subsección~\ref{sec:cc_resultados}). Los parámetros del motor de la Sección~\ref{sec:motor775} no se modificaron: $R$ y $L$ del ensayo en banco se usan solo para el lazo de corriente.
 
+\subsection{Validación del lazo de corriente en banco}
+\label{sec:cc_banco_pi}
+\textbf{Objetivo.} Verificar con el motor y el driver reales el lazo diseñado, antes de implementarlo en el RP2350: que la corriente alcance cada referencia dentro de los 2 ms y que el modelo con PI prediga lo que se mide. Las simulaciones anteriores usan un modelo; aquí el controlador recibe la corriente real del ACS712.
+
+\textbf{Implementación en el Pro Micro.} El programa \code{captura_vuelo.ino} ejecuta el algoritmo de la Ecuación~\eqref{eq:cc_algoritmo}, con el anti-windup por recálculo y la compensación del driver, en cada período de PWM (20 kHz). El conversor se dispara en la mitad del pulso, la corriente se lee en cada período y el pulso calculado rige desde el período siguiente: un período de retardo, como en el diseño. MATLAB envía la corriente pedida de cada comando de 2 ms y recibe la corriente medida (\code{Capturar_Vuelo.m}, \code{cv.modo = 'pi'}). Para que el cálculo entre en los 50 $\mu$s del período, el ATmega32U4 (16 MHz, sin unidad de punto flotante) trabaja con enteros:
+\begin{itemize}
+\item La corriente se expresa en cuentas del conversor (0.0489 A) y la salida, en pulso efectivo, en unidades de $T_s/400$ multiplicadas por 4096. Las ganancias quedan $K_p' = K_p \cdot 0.0489 \cdot \tfrac{400}{24} \cdot 4096 = 19623$ y $K_i' = K_i T_s \cdot 0.0489 \cdot \tfrac{400}{24} \cdot 4096 = 960$, y el recálculo se multiplica por $4096\,T_s/\tau_e = 200$. Los productos son de 16 por 16 bits.
+\item Una emulación del cálculo entero frente al PI en punto flotante, con la misma planta y la cuantización del conversor, dio corrientes iguales dentro de $\pm 0.03$ A y los mismos tiempos de llegada.
+\item La inversa de la curva del driver es una tabla de 65 puntos con paso de 0.25 $\mu$s de pulso efectivo, en la memoria de programa: el pulso a pedir se obtiene con un índice y una multiplicación de 8 bits. Su error respecto de la curva es de 0.07 $\mu$s como máximo.
+\end{itemize}
+
+\textbf{Seguridad.} La salida del PI se limitó a 6.06 V (en lugar de los 20.7 V del diseño), lo que acota la corriente con el eje trabado a unos 6.6 A, y el programa corta a 6 A. Antes de cerrar el lazo, un pulso de 1 A en lazo abierto determina el signo con que mide el ACS712: con el signo equivocado la realimentación sería positiva y actuaría el corte. El modelo con el que se compara usa el mismo techo de tensión, las mismas ganancias y el sensor del banco (conversor de 10 bits, sin divisor, ruido de 0.026 A).
+
+\textbf{Resultados.} Con el eje trabado y comandos por la rama LPWM se aplicó una lista de corrientes (de 0.2 a 4 A, dos segmentos) y el perfil de peor caso (escalones de plena escala, de 0.25 A y comandos al azar, cinco segmentos).
+\begin{center}
+\begin{tabular}{lcc}\toprule
+ & Lista de corrientes & Peor caso\\\midrule
+Saltos que llegan dentro de 2 ms & 97\% & 99\%\\
+Llegada media: medida / modelo con PI & 0.62 / 0.35 ms & 0.63 / 0.42 ms\\
+Error en régimen (últimos 0.5 ms de cada comando) & +0.03 A, 0.036 A rms & +0.02 A, 0.039 A rms\\
+Diferencia rms entre medida y modelo & 0.08 A & 0.12 a 0.14 A\\
+Períodos con el cálculo fuera de término & 2\% & 9\%\\\bottomrule
+\end{tabular}
+\end{center}
+Los saltos que no entran en la banda de $\pm 0.15$ A al final de los 2 ms lo hacen por picos de ruido de la última muestra: el error medio al final de cada comando es de 0.035 A.
+
+\textbf{Lectura de las Figuras~\ref{fig:cc_banco_pi_lista} y~\ref{fig:cc_banco_pi_exigente}.} La corriente medida con el PI en el Pro Micro sigue a la pedida y casi se superpone con la del modelo con PI. En régimen queda a unos 0.03 A de la referencia, aunque el motor real tiene la pérdida del driver: la compensación y el integrador la corrigen. Las diferencias son picos de una o dos muestras, del ruido del conversor, y un sobrepico algo mayor en algunos escalones.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{figuras/control_corriente/banco_pi_lista.png}
+\caption{Lazo de corriente en el Pro Micro con el motor trabado: lista de corrientes, primeros 40 ms.}
+\label{fig:cc_banco_pi_lista}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{figuras/control_corriente/banco_pi_exigente.png}
+\caption{Lazo de corriente en el Pro Micro con el motor trabado: perfil de peor caso.}
+\label{fig:cc_banco_pi_exigente}
+\end{figure}
+
+\textbf{Tiempo de cálculo.} El programa informa en cuántos períodos el pulso se escribió después del inicio del período siguiente: en ese caso rige un período más tarde, y el retardo pasa de uno a dos períodos. Con la primera versión ocurrió en el 2\% de los períodos de la lista y en el 9\% del peor caso, con 1.2 $\mu$s de holgura mínima cuando llegó a tiempo. Ese retardo adicional explica que la llegada media medida (0.62 ms) sea mayor que la del modelo (0.35 a 0.42 ms) y el sobrepico algo mayor. La primera versión buscaba el tramo de la curva recorriendo la tabla, lo que demora más con corrientes grandes; se reemplazó por la tabla de paso fijo descripta arriba, que ahorra unos 10 $\mu$s en el peor caso sin cambiar la compensación (el error respecto de la curva es el mismo). El ensayo con esa versión queda por repetir.
+
+\textbf{Conclusión.} El lazo diseñado, ejecutado con la corriente real del motor y el driver BTS7960, cumple el requisito: la corriente llega dentro de los 2 ms y se mantiene a unos 0.03 A de la referencia, y el modelo con PI reproduce la medida con 0.08 a 0.14 A de diferencia. Las limitaciones observadas son del Pro Micro, que trabaja al límite del tiempo disponible; el RP2350 del yoke funciona a 150 MHz, unas diez veces más rápido.
+
 \subsection{Corriente y fuerza en la mano}
 \label{sec:cc_fuerza}
 Que la corriente llegue a tiempo asegura el torque electromagnético, no la fuerza en el mando. Entre ambos quedan el rozamiento, la inercia reflejada, el juego y el rendimiento de la reductora, que el lazo de corriente no mide ni corrige. Vistos en el eje de roll, el rozamiento de despegue del motor ($8.8\times10^{-3}$ N$\cdot$m) equivale a 0.12 N$\cdot$m y su inercia, a $1.6\times10^{-3}$ kg$\cdot$m$^2$. Por eso los efectos pequeños pueden no percibirse aunque la corriente sea la pedida. Este efecto se evaluará con la reductora montada.
@@ -598,7 +654,7 @@ El modelo no incluye la regeneración hacia la fuente, la variación de temperat
 \item Definir la protección de la alimentación ante regeneración, el corte por sobrecorriente por hardware y el limitador $I^2t$.
 \item Implementar el algoritmo en el firmware: PWM centrado de 20 kHz, tabla de compensación del driver, muestra sincronizada y desfasada, PI con recálculo y una prueba en C++ que compare su salida con la de MATLAB.
 \item Repetir la curva del driver con el módulo y la fuente definitivos, y ajustar la tabla de compensación.
-\item Ensayar el lazo cerrado en banco, con rotor trabado y con el eje libre y movido a mano, y comparar con la simulación (en lazo abierto ya se hizo, Subsección~\ref{sec:cc_banco}).
+\item Repetir el ensayo del lazo cerrado en banco con la tabla de compensación de paso fijo (Subsección~\ref{sec:cc_banco_pi}) y ensayarlo con el eje libre y movido a mano.
 \item Con la reductora, caracterizar ambos ejes (inercia, rozamiento, relación y rendimiento), cargar $J_{eje}$ en el modelo y ajustar $I_{FS}$.
 \item Repetir el cálculo para pitch con sus parámetros medidos.
 \end{enumerate}
