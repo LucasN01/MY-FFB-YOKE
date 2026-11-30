@@ -73,7 +73,11 @@ else
     modo_pi = isfield(cap,'modo') && strcmp(cap.modo,'pi');
     if modo_pi
         usar_banco = 0; Kp = cap.Kp; Ki = cap.Ki; Vmax = cap.vmax_V;
-        k_div = 1; tau_div = 1e-6; t_adc = tau_div; lsb_adc = 5/1023; ruido_A = 0.026;   % tau_div chico pero no nulo (con 1 ns el integrador se vuelve rigido)
+        if ~(isfield(cap,'placa') && strcmp(cap.placa,'pico2'))
+            % Pro Micro: ACS712 directo al ADC de 10 bits (la Pico 2 usa el sensor del modelo:
+            % divisor 4,7k/6,8k con 2,2 nF y ADC de 12 bits)
+            k_div = 1; tau_div = 1e-6; t_adc = tau_div; lsb_adc = 5/1023; ruido_A = 0.026;   % tau_div chico pero no nulo (con 1 ns el integrador se vuelve rigido)
+        end
     end
     fprintf('%s, segmento %d: %s, %s, Vbus %.2f V, I_FS %.1f A, PWM %.0f Hz\n', archivo_vuelo, segmento, ...
         eje, cap.condicion, Vbus, I_FS, fs);

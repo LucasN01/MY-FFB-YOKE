@@ -55,12 +55,14 @@ def_ = struct( ...
     'semilla',    1, ...
     'modo',       'abierto', ...   % 'abierto' (pulso fijo por comando) o 'pi' (lazo de corriente en el banco)
     'signo_acs',  [], ...          % modo pi: +1/-1, o [] para detectarlo con un pulso corto
-    'vmax_pi',    101);            % modo pi: limite de la salida del PI en OCR efectivo (101 = 6 V a 24 V)
+    'vmax_pi',    101, ...         % modo pi: limite de la salida del PI en OCR efectivo (101 = 6 V a 24 V)
+    'placa',      'promicro');     % 'promicro' (captura_vuelo.ino) o 'pico2' (captura_vuelo_pico2.ino)
 for f_ = fieldnames(def_)', if ~isfield(cv, f_{1}), cv.(f_{1}) = def_.(f_{1}); end, end
 clear def_ f_
 assert(any(strcmpi(cv.condicion, {'trabado','vacio'})), 'cv.condicion: ''trabado'' o ''vacio''.');
 assert(cv.fpwm >= 5000 && cv.fpwm <= 25000 && mod(cv.fpwm,1000) == 0, 'cv.fpwm: 5000 a 25000, multiplo de 1000.');
 es_pi_ = strcmpi(cv.modo, 'pi');
+es_pico_ = strcmpi(cv.placa, 'pico2');
 assert(~es_pi_ || cv.fpwm == 20000, 'El modo pi es solo a 20 kHz.');
 
 % Modelo (R, I_FS, cmd_max) del eje elegido
@@ -110,7 +112,13 @@ if es_pi_
     kocr_ = TOP_ / Vbus0_;
     kpQ_ = round(Kp * apc1_ * kocr_ * 4096); kiQ_ = round(Ki * Ts * apc1_ * kocr_ * 4096);
     awQ_ = round(4096 * Ts / tau_e);
-    writeline(sp_, sprintf('g %d %d %d %d', kpQ_, kiQ_, awQ_, cv.vmax_pi)); l_ = strtrim(readline(sp_)); disp(l_);
+    if es_pico_
+        % Pico 2: PI en punto flotante, ganancias en unidades fisicas
+        writeline(sp_, sprintf('G %.6f %.3f %.6e %.3f %.3f', Kp, Ki, tau_e, Vbus0_, cv.vmax_pi/kocr_));
+    else
+        writeline(sp_, sprintf('g %d %d %d %d', kpQ_, kiQ_, awQ_, cv.vmax_pi));
+    end
+    l_ = strtrim(readline(sp_)); disp(l_);
     if ~startsWith(l_, '# ganancias'), error('El sketch no acepto las ganancias (cargar la version nueva): %s', l_); end
     fprintf('PI en el banco: Kp %.3f V/A, Ki %.0f V/(A s); salida limitada a %.2f V\n', Kp, Ki, cv.vmax_pi/kocr_);
     if isempty(cv.signo_acs)
@@ -141,7 +149,7 @@ cap = struct('fecha', datestr(now,'yyyymmdd_HHMMSS'), 'eje', eje, 'condicion', l
     'perfil', cv.perfil, 'sentido', cv.sentido, 'fpwm', cv.fpwm, 'compensar', cv.compensar, ...
     'I_FS', cv.I_FS, 'R_mapeo', cv.R_mapeo, 'Vbus_previa', Vbus0_, ...
     'top', TOP_, 'dt', 2/cv.fpwm, 'Ts_cmd', 2e-3, 'corte', cv.corte, 'a1', lower(cv.a1), ...
-    'a1_lado', cv.a1_lado, 'kV', kV_, 'tau_a1', cv.tau_a1, 'modo', lower(cv.modo), 'seg', struct([]));
+    'a1_lado', cv.a1_lado, 'kV', kV_, 'tau_a1', cv.tau_a1, 'modo', lower(cv.modo), 'placa', lower(cv.placa), 'seg', struct([]));
 if es_pi_
     cap.Kp = Kp; cap.Ki = Ki; cap.signo_acs = cv.signo_acs; cap.vmax_V = cv.vmax_pi / kocr_;
     cap.ganancias = [kpQ_ kiQ_ awQ_ cv.vmax_pi];
@@ -165,7 +173,9 @@ for s_ = 1:cv.segmentos
         % aunque el motor siga girando): en vacio se corrio 0,7 A despues del primero
         writeline(sp_, 'z'); readline(sp_);
     end
-    if es_pi_, env_ = round(u_ * cv.I_FS / apc1_); else, env_ = ocr_; end   % PI: corriente en cuentas
+    if es_pi_ && es_pico_, env_ = round(u_ * cv.I_FS * 1000);   % Pico 2: corriente en mA
+    elseif es_pi_, env_ = round(u_ * cv.I_FS / apc1_);          % Pro Micro: corriente en cuentas del ADC
+    else, env_ = ocr_; end
     writeline(sp_, sprintf('p %d', numel(env_)));
     writeline(sp_, strjoin(compose('%d', env_), ' '));
     l_ = strtrim(readline(sp_));
@@ -249,7 +259,7 @@ archivo_vuelo = fullfile(carpeta_, sprintf('vuelo_%s_%s_%s.mat', eje, cap.condic
 save(archivo_vuelo, 'cap');
 fprintf('Guardado %s\nSiguiente paso: Comparar_Vuelo\n', archivo_vuelo);
 clear sp_ l_ s_ u_ ocr_ Dobj_ q_ i_ v_ cab_ apc_ sg_ origen_ carpeta_ Vbus0_ TOP_ OCR_MAX_ N_CMD_ POR_CMD_ Imax_ ...
-    kV_ a1_ p_ env_ es_pi_ apc1_ kocr_ kpQ_ kiQ_ awQ_ sp1_ o1_ pr_ cab1_ q1_ im_ rr_ ii_ nn_ vf_med_ vf_fin_ vf_ini_ va1_ vb_ v_bornes_ ok_ lista_ l2_ nc_ D_ iend_ q2_ n4_ txt_ dt_ o_max_ rI_
+    kV_ a1_ p_ env_ es_pi_ apc1_ kocr_ kpQ_ kiQ_ awQ_ sp1_ o1_ pr_ cab1_ q1_ im_ rr_ ii_ nn_ es_pico_ vf_med_ vf_fin_ vf_ini_ va1_ vb_ v_bornes_ ok_ lista_ l2_ nc_ D_ iend_ q2_ n4_ txt_ dt_ o_max_ rI_
 
 function [cab, q, a1] = leer_vuelo_(sp)
 % Lee la salida de v o w: cabecera "# vuelo ...", lineas "valores;n1;n2" y "FIN"
