@@ -40,6 +40,16 @@ if con_reductora
     fprintf('%s: J, Tc y B del conjunto con reductora 1:%g (%s).\n', eje, N_red, f_);
 end
 clear f_ S_ p_
+% R y L del lazo de corriente (roll): ensayo en banco con escalones de 20 ms y el eje trabado
+% (2026-11-29, registros/capturas_vuelo/vuelo_ROLL_trabado_20261129_230648; tesis cap. 13,
+% "Ensayo en banco"). R = tension en bornes / corriente, asi que no incluye la perdida del
+% driver, que esta en la curva medida (driver_bts7960.m). L varia de 0,8 a 1,3 mH segun la
+% corriente; 0,936 mH es el ajuste global. Los 0,869 ohm y 0,50 mH de Parametros_Motor_FFB.m
+% (circuito con driver ajustado con D*Vbus, y LCR a 10 kHz) quedan como valores anteriores.
+% usar_RL_banco = 0 vuelve a ellos.
+if ~exist('usar_RL_banco','var') || isempty(usar_RL_banco), usar_RL_banco = 1; end
+R_banco = 0.916; L_banco = 0.936e-3;
+if usar_RL_banco && strcmpi(eje,'ROLL'), R = R_banco; L = L_banco; end
 
 %% 3) Convertidor, muestreo y sensor
 Vbus = 24; Dmax = 220/255; Vmax = Dmax*Vbus; % techo de PWM del firmware
@@ -78,12 +88,11 @@ L_disc = pid(Kp,Ki,0,0,Ts)*c2d(G_cont,Ts,'zoh')/z_;             % con 1 periodo 
 [GM_d,PM_d,~,wc_d] = margin(L_disc);
 fprintf('%s: tau_e=%.3f ms  Kp=%.3f V/A  Ki=%.0f V/(A s)  PM continuo=%.0f  PM discreto=%.1f (%.0f Hz)  GM=%.1f dB\n',...
     eje,tau_e*1e3,Kp,Ki,PM_cont,PM_d,wc_d/2/pi,20*log10(GM_d));
-% El PI se disena con la R del circuito (0,869 ohm, ajustada con D*Vbus), que incluye la
-% perdida del driver. Con la curva medida del driver esa perdida ya esta en el bloque del
-% BTS7960, asi que la planta usa la R del motor (0,66 ohm; A1/I del ensayo con eje trabado dio
-% 0,61-0,76). El controlador conserva las ganancias de diseno.
+% Planta = diseno. Con usar_RL_banco = 0 (valores anteriores), la R de diseno (0,869 ohm,
+% ajustada con D*Vbus) incluye la perdida del driver: si ademas se modela la curva del driver,
+% la planta usa la R del motor solo (0,66 ohm) y el PI conserva las ganancias de diseno.
 R_disenio = R;
-if usar_driver && exist('R_motor','var') && ~strcmpi(eje,'PITCH'), R = R_motor; end
+if ~usar_RL_banco && usar_driver && exist('R_motor','var') && ~strcmpi(eje,'PITCH'), R = R_motor; end
 
 %% 5) Comando de prueba: [tiempo, valor -1..+1], un valor cada 2 ms
 rng(1);

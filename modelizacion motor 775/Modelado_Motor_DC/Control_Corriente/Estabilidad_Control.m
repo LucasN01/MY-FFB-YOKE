@@ -10,8 +10,11 @@ H1 = tf(1); Hs = 1/(tau_div*s+1)/(s/(2*pi*80e3)+1);     % divisor RC y ACS712 (8
 w = logspace(1,log10(pi/Ts),40000);
 
 fprintf('%-26s %7s %7s %7s %7s %6s %6s %8s\n','Caso','PM','GM dB','fgc','fpc','sm','Ms','DM us');
-c = {'nominal',R,L,1,H1;'con divisor RC y ACS712',R,L,1,Hs;'R +30 %',1.3*R,L,1,Hs;'R -25 % (solo motor)',.66,L,1,Hs;
-     'L +30 %',R,1.3*L,1,Hs;'L -30 %',R,.7*L,1,Hs;'L -30 %, R +30 %',1.3*R,.7*L,1,Hs;'Vbus +10 %',R,L,1.1,Hs;'Vbus -10 %',R,L,.9,Hs};
+% Robustez: R y L dentro de lo medido en banco (R 0,85-0,94 ohm en escalones, 0,61-0,76 en el
+% barrido del driver; L 0,8-1,3 mH segun la corriente, 0,50 mH con el LCR a 10 kHz)
+c = {'nominal',R,L,1,H1;'con divisor RC y ACS712',R,L,1,Hs;'R +30 %',1.3*R,L,1,Hs;'R = 0,66 (barrido)',.66,L,1,Hs;
+     'L = 1,3 mH',R,1.3e-3,1,Hs;'L = 0,8 mH',R,0.8e-3,1,Hs;'L = 0,50 mH (LCR)',R,0.5e-3,1,Hs;
+     'L = 0,50 mH, R +30 %',1.3*R,0.5e-3,1,Hs;'Vbus +10 %',R,L,1.1,Hs;'Vbus -10 %',R,L,.9,Hs};
 for k=1:size(c,1), informe(c{k,1},lazo(c{k,2:5}),w); end
 for f=[300 500 800 1000 1500 2000]
     Lf = pid(L*2*pi*f,R*2*pi*f,0,0,Ts)*c2d(1/(L*s+R),Ts,'zoh')/z; informe(sprintf('fc=%d',f),Lf,w);

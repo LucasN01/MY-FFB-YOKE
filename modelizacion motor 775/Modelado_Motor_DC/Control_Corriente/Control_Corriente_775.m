@@ -2,7 +2,7 @@
 % Metodo: apunte de catedra, sec. 7.9.4.1 (ec. 7.67-7.71), llevado a discreto.
 % Parametros medidos: cap. 12 de la tesis / Parametros_Motor_FFB.m (23/11/2026).
 clear; close all; clc
-p.R = 0.869; p.L = 0.50e-3; p.Ke = 0.0225; p.J = 8.58e-6; p.B = 3.7e-6; p.Tc = 4.7e-3;
+p.R = 0.916; p.L = 0.936e-3; p.Ke = 0.0225; p.J = 8.58e-6; p.B = 3.7e-6; p.Tc = 4.7e-3;  % R y L: ensayo en banco (antes 0,869 y 0,50 mH)
 p.Vbus = 24; p.Dmax = 220/255;            % techo MOTOR_PWM_HARD_LIMIT
 p.I_FS = 5;                               % A que representa el comando 1.0000 (ROLL, hipotesis)
 p.cmax = 220/255;                         % SIMCONNECT_EXTRA_LIMIT: |comando| maximo real
