@@ -7,7 +7,7 @@ El torque de un motor de corriente continua de imán permanente es proporcional 
 
 Esta sección desarrolla el diseño de ese lazo de corriente: la conversión del comando en amperes, el cálculo del controlador según el apunte de la cátedra de Electrónica de Potencia \cite{oros2010}, su paso a tiempo discreto y su verificación en MATLAB y Simulink con el motor caracterizado en la Sección~\ref{sec:motor775}. El requisito principal es temporal: el lazo de efectos entrega un comando nuevo cada 2 ms, y la corriente debe alcanzar cada valor antes de que llegue el siguiente.
 
-\textbf{Estado.} El diseño está calculado y simulado, pero no implementado en el firmware ni ensayado. Del hardware, se midió en banco el pulso que entrega el driver (Subsección~\ref{sec:cc_driver}). El firmware actual aplica el comando directamente como ciclo de trabajo a 490 Hz. Los resultados de esta sección son, por lo tanto, de simulación, y se señalan como supuestos los valores que no provienen de una medición. Las corrientes máximas de cada eje son una propuesta a validar con la reductora.
+\textbf{Estado.} El diseño está calculado y simulado, pero no implementado en el firmware ni ensayado. Del hardware, se midió en banco el pulso que entrega el driver (Subsección~\ref{sec:cc_driver}) y se ensayó el motor en lazo abierto con comandos cada 2 ms (Subsección~\ref{sec:cc_banco}). El firmware actual aplica el comando directamente como ciclo de trabajo a 490 Hz. Los resultados del lazo cerrado son, por lo tanto, de simulación, y se señalan como supuestos los valores que no provienen de una medición. Las corrientes máximas de cada eje son una propuesta a validar con la reductora.
 
 \subsection{Origen de la información}
 \label{sec:cc_fuentes}
@@ -371,7 +371,8 @@ Archivo & Función\\\midrule
 \code{Control_Corriente_775.m} & Simulación independiente, sin Simulink, para contrastar resultados\\
 \code{Crear_Modelo_Control.m} & Genera el modelo copiando el bloque \emph{Motor DC}\\
 \code{driver_bts7960.m} & Curva medida del driver: pulso pedido y pulso efectivo\\
-\code{Frecuencia_PWM.m} & Compara 5, 10 y 20 kHz con el driver ideal, la curva medida y la compensación (Subsección~\ref{sec:cc_driver})\\\bottomrule
+\code{Frecuencia_PWM.m} & Compara 5, 10 y 20 kHz con el driver ideal, la curva medida y la compensación (Subsección~\ref{sec:cc_driver})\\
+\code{Capturar_Vuelo.m}, \code{Comparar_Vuelo.m}, \code{Figuras_Banco.m} & Ensayo en banco con comandos cada 2 ms, comparación con \code{Control_Corriente_Medicion.slx} y figuras (Subsección~\ref{sec:cc_banco})\\\bottomrule
 \end{tabular}
 \end{center}
 Se usan MATLAB R2021a, Simulink y Control System Toolbox (\code{tf}, \code{c2d}, \code{pid}, \code{margin}, \code{stepinfo}, \code{rlocus} y \code{freqresp}) \cite{mathworks_control}. El cálculo central es:
@@ -530,6 +531,57 @@ que da 0.21 ms para $I_m = 4.31$ A y 0.44 ms para 8.63 A. El requisito de 2 ms e
 \item \textbf{Contraste.} El script independiente, con un integrador y una prueba distintos, da resultados concordantes: con $I_{FS} = 10$ A, 0.50 ms, frente a 0.46 ms de Simulink con el driver ideal (el script no incluye la curva del driver).
 \end{itemize}
 
+\subsection{Ensayo en banco con comandos cada 2 ms}
+\label{sec:cc_banco}
+\textbf{Objetivo.} Antes de implementar el lazo se verificó con el motor de roll real, sin reductora, lo que el modelo supone: la tensión que entrega el driver con la compensación, la resistencia y la inductancia del circuito, y el ruido del sensor. El ensayo es en lazo abierto: cada comando $u$ de 2 ms pide el ciclo de trabajo efectivo $D = u\, I_{FS}\, R / V_{B+}$, que con el rotor trabado dejaría $I^* = u\, I_{FS}$ en régimen, y se manda el pulso que lo entrega según la curva del driver (Subsección~\ref{sec:cc_driver}).
+
+\textbf{Montaje y programas.} Se usó el mismo banco que en la caracterización del motor (Arduino Pro Micro, BTS7960 y ACS712 de 20 A en serie con el motor), con el divisor de 27 k$\Omega$ y 5.6 k$\Omega$ y 0.1 $\mu$F en uno de los bornes. El programa \code{captura_vuelo.ino} recibe hasta 70 comandos, los aplica cada 2 ms con PWM centrado de 20 kHz, toma la corriente cada 0.1 ms en la mitad del pulso de encendido y, por cada comando, la tensión media en el borne. \code{Capturar_Vuelo.m} calcula los pulsos (\code{ocr_vuelo.m}) y guarda la medición; \code{Comparar_Vuelo.m} la compara con \code{Control_Corriente_Medicion.slx}, una copia del modelo que recibe el mismo pulso enviado al banco y la corriente medida.
+
+\textbf{Ajustes encontrados durante el ensayo.}
+\begin{itemize}
+\item El divisor está en el borne que maneja la rama LPWM del puente, de modo que los comandos se aplicaron en ese sentido (negativos) y el eje se trabó del mismo lado.
+\item El ACS712 mide con el signo opuesto al del comando; el análisis lo detecta por correlación y lo invierte.
+\item En vacío, el cero del ACS712 se corrió 0.7 A después del primer segmento. Desde entonces el programa recalibra el cero antes de cada segmento, y el análisis resta la media del primer comando, en el que el motor está quieto y el comando es nulo. Con el eje trabado el corrimiento fue de 0.01 A.
+\item Un primer intento de escalones con el eje trabado dio corrientes menores y de signo invertido al soltar el comando: el rotor se movía hasta hacer tope. Se descartó y se repitió con el eje bien trabado.
+\end{itemize}
+
+\textbf{Tensión entregada con la compensación.} Con el eje trabado, la tensión media en bornes fue 1.02 veces la buscada (18 comandos, de 0.66 a 2.64 V): la compensación entrega lo que se pide. En vacío, la relación fue 1.20 (261 comandos). Con el eje trabado la corriente circula siempre en el sentido del motor; en vacío queda cerca de cero o se invierte cuando el motor frena y funciona como generador, y la curva, medida con corriente motora, deja de representar al driver. Una explicación posible, no verificada, es la conducción de los diodos del puente durante el tiempo muerto. En lazo cerrado esa diferencia la corrige el integrador del PI.
+
+\textbf{Resistencia e inductancia.} Se aplicaron escalones de 20 ms con el eje trabado y se ajustó una exponencial a cada subida y bajada de la corriente. La resistencia es el cociente entre la tensión medida en bornes y la corriente final, y $L = \tau R$.
+\begin{center}
+\begin{tabular}{lcccc}\toprule
+Escalón pedido & Corriente final & $R = \bar v / i$ & $\tau$ (subida) & $L = \tau R$\\\midrule
+1.5 A & 1.17 a 1.20 A & 0.85 a 0.87 $\Omega$ & 1.45 a 1.52 ms & 1.25 a 1.29 mH\\
+3 A & 2.28 a 2.31 A & 0.90 a 0.92 $\Omega$ & 1.08 a 1.20 ms & 0.97 a 1.10 mH\\
+4 A & 2.86 A & 0.94 $\Omega$ & 0.84 a 0.90 ms & 0.79 a 0.85 mH\\\bottomrule
+\end{tabular}
+\end{center}
+Las bajadas, con tensión nula, dieron $\tau$ entre 0.83 y 1.12 ms. Un ajuste de la respuesta completa da $R = 0.916\ \Omega$, $L = 0.936$ mH y $\tau = 1.02$ ms. La corriente final queda por debajo de la pedida porque el ensayo calcula el ciclo con 0.66 $\Omega$.
+
+\textbf{Lectura de la Figura~\ref{fig:cc_banco_trabado}.} Con los parámetros del modelo (0.66 $\Omega$ y 0.50 mH), la corriente simulada sube más rápido y llega más alto que la medida: error rms de 0.56 A. Con los valores ajustados la sigue con 0.09 A, del orden del ruido del sensor.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{figuras/control_corriente/banco_trabado.png}
+\caption{Escalones de 20 ms con el eje trabado: corriente medida y simulada en lazo abierto con los parámetros del modelo y con los ajustados en el ensayo.}
+\label{fig:cc_banco_trabado}
+\end{figure}
+
+Los resultados indican que, para transitorios de milisegundos, la inductancia es casi el doble de los 0.50 mH medidos con el medidor LCR a 10 kHz y corriente casi nula (Sección~\ref{sec:motor775}), y que disminuye al aumentar la corriente, lo que es compatible con un principio de saturación del hierro (hipótesis no verificada). La resistencia, 0.85 a 0.94 $\Omega$, es mayor que el cociente $\bar v / i$ del barrido del driver (0.61 a 0.76 $\Omega$, Subsección~\ref{sec:cc_driver}), obtenido con pulsos sostenidos 0.4 s y lecturas sin sincronizar; la diferencia no está explicada y queda por verificar.
+
+\textbf{Ensayo en vacío.} Con el eje libre y el perfil de peor caso (escalones de plena escala, de 0.05 y comandos al azar), el error rms entre la corriente medida y la simulada fue de 0.51 a 0.67 A con los parámetros del modelo, de 0.29 a 0.39 A con $R$ y $L$ ajustadas, y de 0.14 a 0.15 A si además el modelo recibe la tensión medida en bornes en lugar de la curva del driver. La inercia, el rozamiento y la constante del motor de la Sección~\ref{sec:motor775} representan bien al rotor libre; el error restante proviene del driver.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{figuras/control_corriente/banco_vacio.png}
+\caption{Perfil de peor caso en vacío: corriente medida y simulada con los parámetros del modelo, con $R$ y $L$ ajustadas, y con estas y la tensión medida en bornes.}
+\label{fig:cc_banco_vacio}
+\end{figure}
+
+\textbf{Ruido del sensor.} Con el driver habilitado y comando nulo, la corriente medida tuvo 0.026 A rms y un cero corrido 0.01 A. Las muestras alternan entre 0 y una cuenta del conversor de 10 bits del Pro Micro (0.049 A), de modo que ese valor está limitado por la resolución y no representa el ruido propio del ACS712. Con el PWM conmutando y 1.2 a 2.9 A, en la parte estable de los escalones, el ruido fue de 0.019 a 0.068 A rms, con una media de 0.042 A. El valor supuesto en el modelo, 0.05 A, queda del lado conservador; el definitivo debe medirse con el conversor del RP2350.
+
+\textbf{Consecuencia para el controlador.} Con las ganancias de diseño, calculadas para 0.50 mH, y la planta con $R = 0.88\ \Omega$ y $L = 0.98$ mH (primer ensayo con el eje trabado), la simulación del lazo cerrado sobre la misma secuencia de comandos llega en 1.6 ms en el peor salto: cumple los 2 ms, pero sin margen, porque con una inductancia casi doble el cruce real baja a la mitad. Recalcular el PI con los valores medidos ($K_p = \omega_c L \approx 5.9$ V/A y $K_i = \omega_c R \approx 5800$ V/(A$\cdot$s)) y verificar su robustez en el rango de 0.8 a 1.3 mH queda como paso siguiente; hasta entonces, los parámetros de la Sección~\ref{sec:motor775} y el diseño de este capítulo no se modificaron.
+
 \subsection{Corriente y fuerza en la mano}
 \label{sec:cc_fuerza}
 Que la corriente llegue a tiempo asegura el torque electromagnético, no la fuerza en el mando. Entre ambos quedan el rozamiento, la inercia reflejada, el juego y el rendimiento de la reductora, que el lazo de corriente no mide ni corrige. Vistos en el eje de roll, el rozamiento de despegue del motor ($8.8\times10^{-3}$ N$\cdot$m) equivale a 0.12 N$\cdot$m y su inercia, a $1.6\times10^{-3}$ kg$\cdot$m$^2$. Por eso los efectos pequeños pueden no percibirse aunque la corriente sea la pedida. Este efecto se evaluará con la reductora montada.
@@ -538,11 +590,13 @@ Que la corriente llegue a tiempo asegura el torque electromagnético, no la fuer
 \label{sec:cc_pasos}
 El modelo no incluye la regeneración hacia la fuente, la variación de temperatura durante el ensayo, ni el juego y el rendimiento de la reductora. El comportamiento del BTS7960 con pulsos cortos está representado por la curva medida con el eje trabado (Subsección~\ref{sec:cc_driver}), que puede variar con la corriente, la temperatura y el módulo.
 \begin{enumerate}
-\item Medir el ruido del ACS712 con el divisor y sin corriente, y reemplazar el valor supuesto.
+\item Recalcular el PI con la resistencia y la inductancia medidas en banco (Subsección~\ref{sec:cc_banco}) y verificar su robustez entre 0.8 y 1.3 mH.
+\item Medir el ruido del ACS712 con el conversor del RP2350 y el divisor, y reemplazar el valor supuesto (con el Pro Micro: 0.026 A sin conmutar, limitado por la resolución, y 0.042 A con PWM).
+\item Explicar la diferencia de resistencia entre el barrido del driver (0.61 a 0.76 $\Omega$) y los escalones (0.85 a 0.94 $\Omega$), y el comportamiento del driver con corriente chica o inversa (vacío).
 \item Definir la protección de la alimentación ante regeneración, el corte por sobrecorriente por hardware y el limitador $I^2t$.
 \item Implementar el algoritmo en el firmware: PWM centrado de 20 kHz, tabla de compensación del driver, muestra sincronizada y desfasada, PI con recálculo y una prueba en C++ que compare su salida con la de MATLAB.
 \item Repetir la curva del driver con el módulo y la fuente definitivos, y ajustar la tabla de compensación sin sobrecompensar.
-\item Ensayar con rotor trabado y 1 a 2 A, y comparar la corriente medida con la simulada. Luego, con el eje libre y movido a mano.
+\item Ensayar el lazo cerrado en banco, con rotor trabado y con el eje libre y movido a mano, y comparar con la simulación (en lazo abierto ya se hizo, Subsección~\ref{sec:cc_banco}).
 \item Con la reductora, caracterizar ambos ejes (inercia, rozamiento, relación y rendimiento), cargar $J_{eje}$ en el modelo y ajustar $I_{FS}$.
 \item Repetir el cálculo para pitch con sus parámetros medidos.
 \end{enumerate}
