@@ -18,9 +18,12 @@
 %   cmpv.ajustes    texto que se ejecuta despues de cargar los parametros, para probar
 %                   cambios en el modelo, por ejemplo 'R = 0.95; L = 0.55e-3;' o
 %                   'usar_conmutado = 0;' (tension promediada: mucho mas rapido)
+%   cmpv.v_medida   true = el modelo en lazo abierto recibe la tension en bornes que midio A1
+%                   (en los comandos donde la hay) en lugar de la curva del driver: separa el
+%                   error del modelo del motor del error del modelo del driver
 
 if ~exist('cmpv','var') || ~isstruct(cmpv), cmpv = struct(); end
-d_cv = struct('archivo','', 'segmentos',[], 'con_PI',true, 'graficar',1, 'ajustes','');
+d_cv = struct('archivo','', 'segmentos',[], 'con_PI',true, 'graficar',1, 'ajustes','', 'v_medida',false);
 for f_cv = fieldnames(d_cv)', if ~isfield(cmpv,f_cv{1}), cmpv.(f_cv{1}) = d_cv.(f_cv{1}); end, end
 mdl_cv = 'Control_Corriente_Medicion';
 dir_cv = fileparts(mfilename('fullpath'));
@@ -36,7 +39,15 @@ segs_cv = cmpv.segmentos; if isempty(segs_cv), segs_cv = 1:numel(cap_cv.seg); en
 res_cv = struct([]);
 for s_cv = segs_cv
     segmento = s_cv;
-    usar_banco = 1; evalc('Parametros_Medicion'); eval(cmpv.ajustes); sim(mdl_cv);
+    usar_banco = 1; evalc('Parametros_Medicion'); eval(cmpv.ajustes);
+    if cmpv.v_medida && isfield(cap_cv.seg, 'v_bornes')
+        % ciclo efectivo: el medido donde lo hay; si no, el de la curva del driver
+        de_cv = sign(duty_ws(:,2)) .* interp1(drv_D_on, drv_D_ef, min(abs(duty_ws(:,2)), drv_D_on(end)));
+        vb_cv = cap_cv.seg(s_cv).v_bornes; n_ = min(numel(vb_cv), numel(de_cv)); ok_ = ~isnan(vb_cv(1:n_));
+        de_cv(ok_) = vb_cv(ok_) / Vbus;
+        duty_ws(:,2) = de_cv; usar_driver = 0;
+    end
+    sim(mdl_cv);
     tg_cv = imed_ws(:,1); ref_cv = cmd_ws(:,2) * I_FS;
     r_cv.seg = s_cv; r_cv.t = tg_cv; r_cv.ref = ref_cv;
     r_cv.i_med = imed_ws(:,2);

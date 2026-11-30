@@ -120,6 +120,11 @@ for s_ = 1:cv.segmentos
     end
     u_ = [0; 0; u_; 0; 0];
     [ocr_, ~, Dobj_] = ocr_vuelo(u_, cv.I_FS, cv.R_mapeo, Vbus0_, cv.fpwm, cv.compensar);
+    if cv.calibrar_cero && s_ > 1
+        % cero del ACS712 antes de cada segmento (con el driver apagado no circula corriente
+        % aunque el motor siga girando): en vacio se corrio 0,7 A despues del primero
+        writeline(sp_, 'z'); readline(sp_);
+    end
     writeline(sp_, sprintf('p %d', numel(ocr_)));
     writeline(sp_, strjoin(compose('%d', ocr_), ' '));
     l_ = strtrim(readline(sp_));

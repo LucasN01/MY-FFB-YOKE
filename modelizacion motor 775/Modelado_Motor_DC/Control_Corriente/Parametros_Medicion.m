@@ -41,16 +41,29 @@ else
     sg_pm = cap.seg(segmento);
     Vbus = sg_pm.vbus_med; Vmax = Dmax*Vbus;      % tension medida durante el segmento
     u_pm = sg_pm.u; d_pm = sg_pm.duty; t_pm = sg_pm.t; i_pm = sg_pm.i;
+    % Cero del ACS712: cada segmento empieza con 2 comandos en 0 y el motor quieto, asi que la
+    % media del primer comando (2 ms) es el corrimiento del cero y se resta (corregir_cero = 0
+    % lo anula). En vacio se vio un corrimiento de 0,7 A despues del primer segmento.
+    if ~exist('corregir_cero','var') || isempty(corregir_cero), corregir_cero = 1; end
+    npc_pm = round(Ts_cmd / cap.dt);
+    cero_pm = zeros(1, numel(cap.seg));
+    if corregir_cero
+        for q_pm = 1:numel(cap.seg), cero_pm(q_pm) = mean(cap.seg(q_pm).i(1:npc_pm)); end
+    end
+    i_pm = i_pm - cero_pm(segmento);
     % Signo del ACS712: depende de por donde pasa el cable. Si la corriente medida va al reves
     % que el comando (correlacion negativa en toda la captura), se invierte.
-    npc_pm = round(Ts_cmd / cap.dt); c_pm = 0;
+    c_pm = 0;
     for q_pm = 1:numel(cap.seg)
         g_pm = cap.seg(q_pm); n_pm = min(floor(numel(g_pm.i)/npc_pm), numel(g_pm.u));
-        c_pm = c_pm + sum(g_pm.i(1:n_pm*npc_pm) .* repelem(g_pm.u(1:n_pm), npc_pm));
+        c_pm = c_pm + sum((g_pm.i(1:n_pm*npc_pm) - cero_pm(q_pm)) .* repelem(g_pm.u(1:n_pm), npc_pm));
     end
     signo_i = 1; if c_pm < 0, signo_i = -1; end
     if signo_i < 0
         fprintf('AVISO: el ACS712 mide con el signo opuesto al del comando: se invierte la corriente medida.\n');
+    end
+    if abs(cero_pm(segmento)) > 0.1
+        fprintf('AVISO: segmento %d: el cero del ACS712 estaba corrido %.2f A; se resto.\n', segmento, cero_pm(segmento));
     end
     i_pm = signo_i * i_pm;
     hay_medicion = true;
@@ -63,4 +76,4 @@ cmd_ws  = [t_cmd_pm, u_pm];                       % comando +-1 (define I* = u*I
 duty_ws = [t_cmd_pm, d_pm];                       % pulso pedido al BTS7960 (con signo)
 if hay_medicion, imed_ws = [t_pm, i_pm]; else, imed_ws = [0 0; t_cmd_pm(end)+Ts_cmd 0]; end   % sin medicion: 0 (NaN no se admite)
 t_fin_control = numel(u_pm) * Ts_cmd;
-clear dir_pm l_pm o_pm top_pm S_pm sg_pm u_pm d_pm t_pm i_pm t_cmd_pm npc_pm c_pm q_pm g_pm n_pm
+clear dir_pm l_pm o_pm top_pm S_pm sg_pm u_pm d_pm t_pm i_pm t_cmd_pm npc_pm c_pm q_pm g_pm n_pm cero_pm
