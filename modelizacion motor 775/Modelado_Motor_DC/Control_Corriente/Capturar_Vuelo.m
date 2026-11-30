@@ -38,13 +38,13 @@ def_ = struct( ...
     'perfil',     'vuelo', ...     % 'vuelo', 'exigente', 'escalones' (Perfil_Vuelo.m) o una lista de
                                ...     % corrientes en A, una cada 2 ms: [1 0.5 2 1.5 0 3 ...] (se repite
                                ...     % en cada segmento; si es mas larga que un segmento, se reparte)
-    'sentido',    -1, ...          % -1 = solo por LPWM (pin 10, donde esta A1); +1 = solo por RPWM;
+    'sentido',    [], ...          % [] = el sentido trabado: -1 en el Pro Micro (LPWM, pin 10) y +1 en la Pico 2 (GP6 = LPWM);
                                ...     % 0 = los dos (solo si el eje esta trabado de los dos lados)
     'fpwm',       20000, ...       % Hz del PWM (5000 a 25000, multiplo de 1000)
     'compensar',  true, ...        % pedir el pulso que compensa la curva medida del driver
     'vbus',       [], ...          % V de la fuente medida con multimetro (obligatoria con cv.a1 = 'bornes')
     'a1',         'bornes', ...    % que mide A1: 'bornes' (un borne del motor) o 'fuente' (B+)
-    'a1_lado',    -1, ...          % signo de los comandos que manejan el borne de A1 (-1: LPWM)
+    'a1_lado',    [], ...          % signo de los comandos que manejan el borne de A1 ([] = igual que el sentido por defecto)
     'tau_a1',     [], ...          % s: filtro de A1 ([] = 27k||5,6k con 0,1 uF en el Pro Micro; 27k||3,9k con 0,1 uF en la Pico 2)
     'segmentos',  5, ...           % capturas de hasta 70 comandos
     'pausa',      2, ...           % s entre segmentos (enfria y frena el rotor)
@@ -63,6 +63,10 @@ assert(any(strcmpi(cv.condicion, {'trabado','vacio'})), 'cv.condicion: ''trabado
 assert(cv.fpwm >= 5000 && cv.fpwm <= 25000 && mod(cv.fpwm,1000) == 0, 'cv.fpwm: 5000 a 25000, multiplo de 1000.');
 es_pi_ = strcmpi(cv.modo, 'pi');
 es_pico_ = strcmpi(cv.placa, 'pico2');
+% Sentido por defecto: el borne trabado y con A1 es el que maneja LPWM del IBT-2; en el Pro Micro
+% eso es un comando negativo y en la Pico 2 (polaridad invertida a pedido del usuario) positivo.
+if isempty(cv.sentido), if es_pico_, cv.sentido = 1; else, cv.sentido = -1; end, end
+if isempty(cv.a1_lado), if es_pico_, cv.a1_lado = 1; else, cv.a1_lado = -1; end, end
 if isempty(cv.tau_a1)
     if es_pico_, cv.tau_a1 = (27e3*3.9e3/(27e3+3.9e3))*0.1e-6; else, cv.tau_a1 = 4.6e3*0.1e-6; end
 end
@@ -126,7 +130,7 @@ if es_pi_
     fprintf('PI en el banco: Kp %.3f V/A, Ki %.0f V/(A s); salida limitada a %.2f V\n', Kp, Ki, cv.vmax_pi/kocr_);
     if isempty(cv.signo_acs)
         % pulso de ~1 A en lazo abierto para ver con que signo mide el ACS712
-        if cv.sentido == 0, sp1_ = -1; else, sp1_ = sign(cv.sentido); end
+        if cv.sentido == 0, sp1_ = cv.a1_lado; else, sp1_ = sign(cv.sentido); end
         o1_ = ocr_vuelo(sp1_ / cv.I_FS, cv.I_FS, cv.R_mapeo, Vbus0_, cv.fpwm, cv.compensar);
         pr_ = [0 0 o1_ o1_ o1_ o1_ 0 0];
         writeline(sp_, sprintf('p %d', numel(pr_))); writeline(sp_, strjoin(compose('%d', pr_), ' '));
@@ -144,7 +148,7 @@ if isnumeric(cv.perfil)
     lista_ = cv.perfil(:);
     assert(all(lista_ >= 0), 'cv.perfil: poner las corrientes positivas; el sentido lo da cv.sentido.');
     assert(all(lista_ <= Imax_ + 1e-9), 'cv.perfil: el maximo es I_FS*cmd_max = %.2f A.', Imax_);
-    if cv.sentido == 0, cv.sentido = -1; end
+    if cv.sentido == 0, cv.sentido = cv.a1_lado; end
     if numel(lista_) > N_CMD_-4, cv.segmentos = ceil(numel(lista_) / (N_CMD_-4)); end
 end
 
