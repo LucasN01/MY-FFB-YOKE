@@ -21,6 +21,13 @@
 % Entre segmentos el motor se apaga cv.pausa segundos.
 % Resultado: registros/capturas_vuelo/vuelo_<EJE>_<condicion>_<fecha>.mat (estructura cap).
 % Despues: Comparar_Vuelo (medido contra Control_Corriente_Medicion.slx).
+%
+% cv.modo = 'pi': el LAZO DE CORRIENTE corre en el Pro Micro (comando w del sketch) con las
+% ganancias de Parametros_Control: cada comando es la corriente pedida y el PI, a 20 kHz con
+% la compensacion del driver, ajusta el pulso con la corriente medida por el ACS712. La salida
+% se limita a cv.vmax_pi (OCR efectivo; 101 = 6 V, ~6,6 A con el eje trabado) por seguridad.
+% El signo del ACS712 se detecta con un pulso corto en lazo abierto (cv.signo_acs = [] ) o
+% se fija con +1/-1: si estuviera mal, la realimentacion seria positiva y saltaria el corte.
 
 if exist('limpiar_','var'), clear limpiar_; end   % cierra el puerto si la corrida anterior fallo
 if ~exist('cv','var') || ~isstruct(cv), cv = struct(); end
@@ -45,11 +52,16 @@ def_ = struct( ...
     'R_mapeo',    [], ...          % ohm para calcular el ciclo ([] = segun cv.compensar)
     'corte',      [], ...          % A de corte del sketch ([] = automatico segun la condicion)
     'calibrar_cero', true, ...     % z antes de empezar (motor quieto)
-    'semilla',    1);
+    'semilla',    1, ...
+    'modo',       'abierto', ...   % 'abierto' (pulso fijo por comando) o 'pi' (lazo de corriente en el banco)
+    'signo_acs',  [], ...          % modo pi: +1/-1, o [] para detectarlo con un pulso corto
+    'vmax_pi',    101);            % modo pi: limite de la salida del PI en OCR efectivo (101 = 6 V a 24 V)
 for f_ = fieldnames(def_)', if ~isfield(cv, f_{1}), cv.(f_{1}) = def_.(f_{1}); end, end
 clear def_ f_
 assert(any(strcmpi(cv.condicion, {'trabado','vacio'})), 'cv.condicion: ''trabado'' o ''vacio''.');
 assert(cv.fpwm >= 5000 && cv.fpwm <= 25000 && mod(cv.fpwm,1000) == 0, 'cv.fpwm: 5000 a 25000, multiplo de 1000.');
+es_pi_ = strcmpi(cv.modo, 'pi');
+assert(~es_pi_ || cv.fpwm == 20000, 'El modo pi es solo a 20 kHz.');
 
 % Modelo (R, I_FS, cmd_max) del eje elegido
 dir_cv = fileparts(mfilename('fullpath'));
@@ -92,6 +104,30 @@ fprintf(['Vbus = %.2f V, PWM %d Hz%s; comando 1 -> D efectivo %.1f %% (%.2f A co
     'comando maximo -> OCR %d de %d; corte %.1f A\n'], Vbus0_, cv.fpwm, ternario_(cv.compensar, ', compensado', ''), ...
     100*cv.I_FS*cv.R_mapeo/Vbus0_, cv.I_FS, cv.R_mapeo, o_max_, TOP_, cv.corte);
 if o_max_ > OCR_MAX_, error('El ciclo pedido supera el 30 %% del sketch.'); end
+apc1_ = 5/1023/0.1;                           % A por cuenta del ADC (ACS712 de 20 A, escala 1)
+if es_pi_
+    % Ganancias enteras del sketch (salida en OCR efectivo * 4096, error en cuentas del ADC)
+    kocr_ = TOP_ / Vbus0_;
+    kpQ_ = round(Kp * apc1_ * kocr_ * 4096); kiQ_ = round(Ki * Ts * apc1_ * kocr_ * 4096);
+    awQ_ = round(4096 * Ts / tau_e);
+    writeline(sp_, sprintf('g %d %d %d %d', kpQ_, kiQ_, awQ_, cv.vmax_pi)); l_ = strtrim(readline(sp_)); disp(l_);
+    if ~startsWith(l_, '# ganancias'), error('El sketch no acepto las ganancias (cargar la version nueva): %s', l_); end
+    fprintf('PI en el banco: Kp %.3f V/A, Ki %.0f V/(A s); salida limitada a %.2f V\n', Kp, Ki, cv.vmax_pi/kocr_);
+    if isempty(cv.signo_acs)
+        % pulso de ~1 A en lazo abierto para ver con que signo mide el ACS712
+        if cv.sentido == 0, sp1_ = -1; else, sp1_ = sign(cv.sentido); end
+        o1_ = ocr_vuelo(sp1_ / cv.I_FS, cv.I_FS, cv.R_mapeo, Vbus0_, cv.fpwm, cv.compensar);
+        pr_ = [0 0 o1_ o1_ o1_ o1_ 0 0];
+        writeline(sp_, sprintf('p %d', numel(pr_))); writeline(sp_, strjoin(compose('%d', pr_), ' '));
+        readline(sp_); writeline(sp_, 'v 6');
+        [cab1_, q1_] = leer_vuelo_(sp_);
+        im_ = mean(q1_(61:120)) * sscanf(extractAfter(cab1_, 'a_por_cuenta='), '%f', 1);
+        if abs(im_) < 0.2, error('Pulso de prueba: %.2f A. No se detecto corriente (revisar fuente y trabado).', im_); end
+        cv.signo_acs = sign(im_) * sign(o1_);
+        fprintf('Signo del ACS712: %+d (pulso de prueba: %.2f A)\n', cv.signo_acs, im_);
+        pause(0.5);
+    end
+end
 if isnumeric(cv.perfil)
     % Lista de corrientes en A (una cada 2 ms): se reparte en segmentos
     lista_ = cv.perfil(:);
@@ -105,7 +141,11 @@ cap = struct('fecha', datestr(now,'yyyymmdd_HHMMSS'), 'eje', eje, 'condicion', l
     'perfil', cv.perfil, 'sentido', cv.sentido, 'fpwm', cv.fpwm, 'compensar', cv.compensar, ...
     'I_FS', cv.I_FS, 'R_mapeo', cv.R_mapeo, 'Vbus_previa', Vbus0_, ...
     'top', TOP_, 'dt', 2/cv.fpwm, 'Ts_cmd', 2e-3, 'corte', cv.corte, 'a1', lower(cv.a1), ...
-    'a1_lado', cv.a1_lado, 'kV', kV_, 'tau_a1', cv.tau_a1, 'seg', struct([]));
+    'a1_lado', cv.a1_lado, 'kV', kV_, 'tau_a1', cv.tau_a1, 'modo', lower(cv.modo), 'seg', struct([]));
+if es_pi_
+    cap.Kp = Kp; cap.Ki = Ki; cap.signo_acs = cv.signo_acs; cap.vmax_V = cv.vmax_pi / kocr_;
+    cap.ganancias = [kpQ_ kiQ_ awQ_ cv.vmax_pi];
+end
 for s_ = 1:cv.segmentos
     if isnumeric(cv.perfil)
         if numel(lista_) > N_CMD_-4
@@ -125,22 +165,18 @@ for s_ = 1:cv.segmentos
         % aunque el motor siga girando): en vacio se corrio 0,7 A despues del primero
         writeline(sp_, 'z'); readline(sp_);
     end
-    writeline(sp_, sprintf('p %d', numel(ocr_)));
-    writeline(sp_, strjoin(compose('%d', ocr_), ' '));
+    if es_pi_, env_ = round(u_ * cv.I_FS / apc1_); else, env_ = ocr_; end   % PI: corriente en cuentas
+    writeline(sp_, sprintf('p %d', numel(env_)));
+    writeline(sp_, strjoin(compose('%d', env_), ' '));
     l_ = strtrim(readline(sp_));
     if ~startsWith(l_, '# perfil n='), error('El sketch no acepto el perfil: %s', l_); end
-    writeline(sp_, sprintf('v %.2f', cv.corte));
-    cab_ = '';
-    while ~startsWith(cab_, '# vuelo'), cab_ = strtrim(readline(sp_));
-        if contains(cab_, 'ERROR'), error('%s', cab_); end, end
+    if es_pi_, writeline(sp_, sprintf('w %.2f %d', cv.corte, cv.signo_acs));
+    else, writeline(sp_, sprintf('v %.2f', cv.corte)); end
+    [cab_, q_, a1_] = leer_vuelo_(sp_);
     v_ = @(nom) sscanf(extractAfter(cab_, [nom '=']), '%f', 1);
-    q_ = []; a1_ = zeros(0,2);
-    while true
-        l_ = strtrim(readline(sp_));
-        if strcmp(l_, 'FIN'), break; end
-        p_ = split(l_, ';');
-        q_ = [q_, sscanf(p_{1}, '%d,')']; %#ok<AGROW>
-        a1_(end+1,:) = [str2double(p_{2}), str2double(p_{3})]; %#ok<AGROW>
+    if es_pi_
+        % los dos numeros de cada comando son la suma (2*POR_CMD periodos) y el ultimo OCR pedido
+        ocr_ = round(a1_(:,1) / (2*POR_CMD_)); a1_(:) = 0;
     end
     % A1 por comando: media sin el filtro RC, v = media(vf) + tau*(vf_fin - vf_ini)/2 ms
     vf_med_ = a1_(:,1)/POR_CMD_*kV_; vf_fin_ = a1_(:,2)*kV_; vf_ini_ = [0; vf_fin_(1:end-1)];
@@ -157,7 +193,21 @@ for s_ = 1:cv.segmentos
     sg_ = struct('u', u_, 'ocr', ocr_, 'duty', ocr_ / TOP_, 'duty_obj', Dobj_, 'origen', origen_, ...
         't', (0:numel(i_)-1)' * dt_, 'i', i_, 'vbus_med', vb_, 'v_bornes', v_bornes_, 'a1_V', va1_, ...
         'escala', v_('escala'), 'disparo', v_('disparo'), 'saturadas', v_('saturadas'), 'completa', v_('completa'));
+    if es_pi_
+        sg_.v_bornes(:) = NaN; sg_.a1_V(:) = NaN; sg_.tarde = v_('tarde'); sg_.holgura_us = v_('holgura_us');
+    end
     if isempty(cap.seg), cap.seg = sg_; else, cap.seg(end+1) = sg_; end
+    if es_pi_
+        nc_ = min(numel(u_), floor(numel(i_)/POR_CMD_));
+        rr_ = repelem(u_(1:nc_) * cv.I_FS, POR_CMD_); ii_ = i_(1:nc_*POR_CMD_);
+        fprintf(['Segmento %d/%d (PI): |I| max %.2f A; error rms respecto de I* %.3f A; calculo tarde en %d ' ...
+            'periodos, holgura minima %.1f us%s\n'], s_, cv.segmentos, max(abs(i_)), ...
+            sqrt(mean((ii_(POR_CMD_+1:end) - rr_(POR_CMD_+1:end)).^2)), sg_.tarde, sg_.holgura_us, ...
+            ternario_(sg_.disparo, '  CORTE', ''));
+        if sg_.disparo, warning('Salto el corte de %.1f A: se detiene el ensayo (revisar cv.signo_acs).', cv.corte); break; end
+        if s_ < cv.segmentos, pause(cv.pausa); end
+        continue
+    end
     % Diagnostico: corriente al final de cada comando frente a la esperada con el eje trabado
     % (D efectivo * Vbus / R) y tension en bornes frente a D efectivo * Vbus
     nc_ = min(numel(ocr_), floor(numel(i_)/POR_CMD_));
@@ -194,7 +244,22 @@ archivo_vuelo = fullfile(carpeta_, sprintf('vuelo_%s_%s_%s.mat', eje, cap.condic
 save(archivo_vuelo, 'cap');
 fprintf('Guardado %s\nSiguiente paso: Comparar_Vuelo\n', archivo_vuelo);
 clear sp_ l_ s_ u_ ocr_ Dobj_ q_ i_ v_ cab_ apc_ sg_ origen_ carpeta_ Vbus0_ TOP_ OCR_MAX_ N_CMD_ POR_CMD_ Imax_ ...
-    kV_ a1_ p_ vf_med_ vf_fin_ vf_ini_ va1_ vb_ v_bornes_ ok_ lista_ l2_ nc_ D_ iend_ q2_ n4_ txt_ dt_ o_max_ rI_
+    kV_ a1_ p_ env_ es_pi_ apc1_ kocr_ kpQ_ kiQ_ awQ_ sp1_ o1_ pr_ cab1_ q1_ im_ rr_ ii_ vf_med_ vf_fin_ vf_ini_ va1_ vb_ v_bornes_ ok_ lista_ l2_ nc_ D_ iend_ q2_ n4_ txt_ dt_ o_max_ rI_
+
+function [cab, q, a1] = leer_vuelo_(sp)
+% Lee la salida de v o w: cabecera "# vuelo ...", lineas "valores;n1;n2" y "FIN"
+cab = '';
+while ~startsWith(cab, '# vuelo'), cab = strtrim(readline(sp));
+    if contains(cab, 'ERROR'), error('%s', cab); end, end
+q = []; a1 = zeros(0,2);
+while true
+    l = strtrim(readline(sp));
+    if strcmp(l, 'FIN'), break; end
+    p = split(l, ';');
+    q = [q, sscanf(p{1}, '%d,')']; %#ok<AGROW>
+    a1(end+1,:) = [str2double(p{2}), str2double(p{3})]; %#ok<AGROW>
+end
+end
 
 function r = ternario_(c, a, b)
 if c, r = a; else, r = b; end

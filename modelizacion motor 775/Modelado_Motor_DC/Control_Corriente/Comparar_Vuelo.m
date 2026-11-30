@@ -61,7 +61,11 @@ for s_cv = segs_cv
     end
     r_cv.v = v_cv;
     r_cv.npc = round(Ts_cmd / cap_cv.dt); r_cv.dt = cap_cv.dt;
-    if cmpv.con_PI
+    if modo_pi
+        % captura con el PI en el banco: la simulacion de arriba ya fue con el PI
+        % (Parametros_Medicion pone usar_banco = 0); no hay lazo abierto que comparar
+        r_cv.i_PI = r_cv.i_abierto; r_cv.i_abierto = nan(size(tg_cv));
+    elseif cmpv.con_PI
         usar_banco = 0; evalc('Parametros_Medicion'); eval(cmpv.ajustes); sim(mdl_cv);
         r_cv.i_PI = media_periodo(I_real, tg_cv, Ts);
     else
@@ -71,7 +75,9 @@ for s_cv = segs_cv
     r_cv.m_abierto = llegadas(r_cv.i_abierto, ref_cv, r_cv.npc, r_cv.dt);
     r_cv.m_PI      = llegadas(r_cv.i_PI,      ref_cv, r_cv.npc, r_cv.dt);
     q_cv = ~isnan(r_cv.i_med) & tg_cv >= 2*Ts_cmd;
-    r_cv.e_rms = sqrt(mean((r_cv.i_med(q_cv) - r_cv.i_abierto(q_cv)).^2));
+    if modo_pi, i_cmp_ = r_cv.i_PI; else, i_cmp_ = r_cv.i_abierto; end
+    r_cv.e_rms = sqrt(mean((r_cv.i_med(q_cv) - i_cmp_(q_cv)).^2));
+    if isfield(cap_cv.seg, 'tarde'), r_cv.tarde = cap_cv.seg(s_cv).tarde; r_cv.holgura_us = cap_cv.seg(s_cv).holgura_us; end
     r_cv.Vbus = Vbus; r_cv.Km = Km;
     if isempty(res_cv), res_cv = r_cv; else, res_cv(end+1) = r_cv; end %#ok<SAGROW>
 end
@@ -86,16 +92,24 @@ fprintf('\n%s (%s, %s, I_FS %.1f A, R usada para el ciclo %.3f ohm)\n', archivo_
 fprintf('Saltos evaluados: %d. Banda: max(5 %% del salto, 0,15 A). Tiempos en ms; "no" = no entra en 2 ms.\n', ...
     sum(arrayfun(@(r) numel(r.m_med.t_ref), res_cv)));
 fprintf('%-16s %18s %12s %12s %16s %14s %13s\n','', 'llega a I* en 2ms','t I* medio','t I* peor','t final propio','err final A','rms vs I* A');
-nom_cv = {'medida','modelo abierto','modelo con PI'}; cam_cv = {'m_med','m_abierto','m_PI'};
+if modo_pi
+    nom_cv = {'medida con PI','modelo abierto','modelo con PI'};
+    fprintf('PI en el banco: Kp %.3f V/A, Ki %.0f V/(A s), salida limitada a %.2f V; calculo tarde en %d periodos, holgura minima %.1f us\n', ...
+        cap_cv.Kp, cap_cv.Ki, cap_cv.vmax_V, sum([res_cv.tarde]), min([res_cv.holgura_us]));
+else
+    nom_cv = {'medida','modelo abierto','modelo con PI'};
+end
+cam_cv = {'m_med','m_abierto','m_PI'};
 for k_cv = 1:3
-    if k_cv == 3 && ~cmpv.con_PI, continue; end
+    if k_cv == 3 && ~cmpv.con_PI && ~modo_pi, continue; end
+    if k_cv == 2 && modo_pi, continue; end
     M_cv = [res_cv.(cam_cv{k_cv})];
     tr_ = [M_cv.t_ref]; tf_ = [M_cv.t_fin]; ef_ = [M_cv.err_fin];
     er_ = [M_cv.rms];
     fprintf('%-16s %17.0f%% %12.2f %12s %16.2f %14.3f %13.3f\n', nom_cv{k_cv}, 100*mean(~isnan(tr_)), ...
         mean(tr_,'omitnan'), peor(tr_), mean(tf_,'omitnan'), mean(abs(ef_),'omitnan'), sqrt(mean(er_.^2)));
 end
-fprintf('Error rms medida - modelo abierto: %s A (por segmento)\n', sprintf('%.3f ', [res_cv.e_rms]));
+fprintf('Error rms medida - %s: %s A (por segmento)\n', ternario(modo_pi,'modelo con PI','modelo abierto'), sprintf('%.3f ', [res_cv.e_rms]));
 fprintf('Par en el eje del motor (Kt = %.4f N m/A): pico medido %.3f N m\n', Km, ...
     Km*max(arrayfun(@(r) max(abs(r.i_med)), res_cv)));
 if isfield(cap_cv.seg, 'v_bornes')
@@ -117,7 +131,7 @@ end
 % i[k+1] = a i[k] + (1-a)/R v[k] (v constante en cada 0,1 ms) a toda la medida (error de
 % salida: el ruido del ACS712 no sesga el resultado, como si pasa con minimos cuadrados
 % sobre i[k]). Incluye la resistencia del BTS7960, el ACS712 y los cables.
-if strcmp(cap_cv.condicion,'trabado')
+if strcmp(cap_cv.condicion,'trabado') && ~modo_pi
     V_cv = {}; I_cv = {};
     for r_ = res_cv
         V_cv{end+1} = interp1([0; (1:numel(r_.v))'*Ts_cmd], [r_.v; r_.v(end)], r_.t, 'previous'); %#ok<SAGROW>
@@ -138,10 +152,13 @@ if cmpv.graficar > 0 && any(segs_cv == cmpv.graficar)
     figure('Name','Banco: corriente medida y simulada','Position',[60 60 1100 750]);
     subplot(3,1,1); stairs(tm_, interp1((0:numel(r_.ref)-1)'*Ts_cmd*1e3, r_.ref, tm_, 'previous','extrap'), 'k'); hold on
     plot(tm_, r_.i_med, 'b.-', tm_, r_.i_abierto, 'r', tm_, r_.i_PI, 'g'); grid on
-    ylabel('A'); legend('I* pedida','medida ACS712','modelo, lazo abierto','modelo con PI','Location','best');
+    if modo_pi, lg_ = {'I* pedida','medida con PI (Pro Micro)','','modelo con PI'}; else, lg_ = {'I* pedida','medida ACS712','modelo, lazo abierto','modelo con PI'}; end
+    ylabel('A'); legend(lg_,'Location','best');
     title(sprintf('%s, %s, segmento %d', cap_cv.eje, cap_cv.condicion, r_.seg));
-    subplot(3,1,2); stairs((0:numel(r_.v)-1)*Ts_cmd*1e3, r_.v); grid on; ylabel('V motor (banco)');
-    subplot(3,1,3); plot(tm_, Km*r_.i_med, 'b', tm_, Km*r_.i_abierto, 'r'); grid on
+    subplot(3,1,2); stairs((0:numel(r_.v)-1)*Ts_cmd*1e3, r_.v); grid on;
+    if modo_pi, ylabel('V media por comando (PI)'); else, ylabel('V motor (banco)'); end
+    if modo_pi, im_ = r_.i_PI; else, im_ = r_.i_abierto; end
+    subplot(3,1,3); plot(tm_, Km*r_.i_med, 'b', tm_, Km*im_, 'r'); grid on
     ylabel('N m (eje motor)'); xlabel('ms'); legend('Kt*I medida','Kt*I modelo','Location','best');
     [p_cv, n_cv] = fileparts(archivo_vuelo);
     saveas(gcf, fullfile(p_cv, [n_cv '_seg' num2str(r_.seg) '.png']));
@@ -149,6 +166,10 @@ end
 comparacion_vuelo = res_cv;
 save(strrep(archivo_vuelo, '.mat', '_comparacion.mat'), 'comparacion_vuelo');
 clear d_cv f_cv dir_cv s_cv tg_cv ref_cv r_cv q_cv k_cv M_cv tr_ tf_ ef_ er_ nom_cv cam_cv V_cv I_cv x_cv r_ tm_ p_cv n_cv
+
+function r = ternario(c, a, b)
+if c, r = a; else, r = b; end
+end
 
 function y = media_periodo(ts, t, Ts)
 % Corriente media de un periodo de PWM centrado en cada t (lo que mide el banco en la mitad
