@@ -9,7 +9,11 @@ usar_conmutado = 1;       % 1 = PWM conmutado; 0 = tension promediada (k_PWM del
 usar_FCEM      = 0;       % 1 = prealimentar Ka*w con la velocidad del encoder
 antiwindup     = 1;       % 1 = recalculo; 0 = sin anti-windup
 ruido_A        = 0.05;    % A rms del ACS712 (supuesto); 0 = sin ruido
-t_perdido      = 0;       % s de pulso que pierde el driver por periodo (probar 1.5e-6)
+t_perdido      = 0;       % s de pulso que pierde el driver por periodo, ademas de la curva medida
+usar_driver    = 1;       % 1 = curva medida del BTS7960 (driver_bts7960.m); 0 = driver ideal
+usar_comp      = 1;       % 1 = el controlador compensa la curva (pide el pulso que da el efectivo buscado)
+comp_desfase_us = 0;      % us que la tabla de compensacion se aparta del driver real (robustez)
+if ~exist('fs_pwm','var') || isempty(fs_pwm), fs_pwm = 20e3; end   % Hz del PWM (y del lazo)
 
 %% 2) Motor: se leen de Parametros_Motor_FFB.m (solo la parte de valores medidos)
 dir_ = fileparts(mfilename('fullpath'));
@@ -40,7 +44,7 @@ clear f_ S_ p_
 %% 3) Convertidor, muestreo y sensor
 Vbus = 24; Dmax = 220/255; Vmax = Dmax*Vbus; % techo de PWM del firmware
 cmd_max = 220/255;                           % recorte del comando (SIMCONNECT_EXTRA_LIMIT)
-fs = 20e3; Ts = 1/fs;                        % PWM centrado y lazo de corriente
+fs = fs_pwm; Ts = 1/fs;                      % PWM centrado y lazo de corriente
 Ts_cmd = 2e-3;                               % lazo de efectos
 k_acs = 0.1; V0_acs = 2.5;                   % ACS712-20A
 k_div = 6.8/(4.7+6.8);                       % divisor 4.7k / 6.8k
@@ -52,7 +56,17 @@ J_eje = 0;                                   % kg m^2, inercia de reductora + ma
 tl_ws = [0 0];                               % [t, par externo en el eje de salida, N m]; + se opone al giro +
 
 %% 4) Calculo del PI (apunte 7.9.4.1; con la salida en volts k_PWM = 1)
-fc = 1000;  wc = 2*pi*fc;                    % cruce: fs/20
+fc = min(1000, fs/20);  wc = 2*pi*fc;        % cruce: fs/20 (1 kHz a 20 kHz)
+
+% Driver: curvas en ciclo de trabajo (t*fs). Planta: pedido -> efectivo. Compensacion (en el
+% controlador): efectivo buscado -> pedido, con la tabla corrida comp_desfase_us.
+[ton_, tef_] = driver_bts7960(fs);
+drv_D_on = ton_*1e-6*fs;  drv_D_ef = tef_*1e-6*fs;
+ton_c_ = ton_ + comp_desfase_us; ton_c_(1) = 0;
+comp_D_in  = [0, 1e-3*1e-6*fs, tef_(3:end)*1e-6*fs];      % efectivo buscado (estrictamente creciente)
+comp_D_out = [0, ton_c_(2:end)*1e-6*fs];                    % pulso a pedir
+comp_D_out = min(comp_D_out, 1);
+clear ton_ tef_ ton_c_
 tau_e = L/R;                                 % polo que cancela el cero del PI (ec. 7.68)
 Ki = wc*R;                                   % ec. 7.71
 Kp = tau_e*Ki;                               % ec. 7.68
@@ -64,6 +78,12 @@ L_disc = pid(Kp,Ki,0,0,Ts)*c2d(G_cont,Ts,'zoh')/z_;             % con 1 periodo 
 [GM_d,PM_d,~,wc_d] = margin(L_disc);
 fprintf('%s: tau_e=%.3f ms  Kp=%.3f V/A  Ki=%.0f V/(A s)  PM continuo=%.0f  PM discreto=%.1f (%.0f Hz)  GM=%.1f dB\n',...
     eje,tau_e*1e3,Kp,Ki,PM_cont,PM_d,wc_d/2/pi,20*log10(GM_d));
+% El PI se disena con la R del circuito (0,869 ohm, ajustada con D*Vbus), que incluye la
+% perdida del driver. Con la curva medida del driver esa perdida ya esta en el bloque del
+% BTS7960, asi que la planta usa la R del motor (0,66 ohm; A1/I del ensayo con eje trabado dio
+% 0,61-0,76). El controlador conserva las ganancias de diseno.
+R_disenio = R;
+if usar_driver && exist('R_motor','var') && ~strcmpi(eje,'PITCH'), R = R_motor; end
 
 %% 5) Comando de prueba: [tiempo, valor -1..+1], un valor cada 2 ms
 rng(1);

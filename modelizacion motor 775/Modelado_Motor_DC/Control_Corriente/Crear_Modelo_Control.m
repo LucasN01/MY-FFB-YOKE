@@ -67,6 +67,17 @@ B('Math Operations/Gain','1 sobre Vbus',[85 85 140 115],'Gain','1/Vbus');
 B('Math Operations/Abs','Abs',[175 85 205 115],'ZeroCross','off');
 B('Math Operations/Bias','Pulso perdido',[230 85 275 115],'Bias','-t_perdido/Ts');
 B('Discontinuities/Saturation','D 0..1',[300 85 335 115],'UpperLimit','1','LowerLimit','0','ZeroCross','off');
+% Curva medida del BTS7960 (driver_bts7960.m): el controlador pide el pulso que compensa la
+% perdida (Compensacion) y el driver entrega el efectivo (Driver medido). Cada una se puede
+% anular con usar_comp = 0 o usar_driver = 0.
+B('Lookup Tables/1-D Lookup Table','Compensacion',[300 270 360 310],'BreakpointsForDimension1','comp_D_in', ...
+    'Table','comp_D_out','ExtrapMethod','Clip');
+B('Sources/Constant','usar_comp',[300 330 360 350],'Value','usar_comp');
+B('Signal Routing/Switch','con comp',[390 270 410 350],'Criteria','u2 ~= 0','ZeroCross','off');
+B('Lookup Tables/1-D Lookup Table','Driver medido',[440 270 500 310],'BreakpointsForDimension1','drv_D_on', ...
+    'Table','drv_D_ef','ExtrapMethod','Clip');
+B('Sources/Constant','usar_driver',[440 330 500 350],'Value','usar_driver');
+B('Signal Routing/Switch','con driver',[530 270 550 350],'Criteria','u2 ~= 0','ZeroCross','off');
 B('Sources/Repeating Sequence','Portadora',[300 155 340 185],'rep_seq_t','[0 Ts/2-t_adc Ts-t_adc Ts]','rep_seq_y','[1-2*t_adc/Ts 0 1 1-2*t_adc/Ts]');
 B('Logic and Bit Operations/Relational Operator','Comparador',[385 95 420 130],'Operator','>');
 B('Signal Attributes/Data Type Conversion','a double',[440 100 475 125],'OutDataTypeStr','double');
@@ -77,8 +88,10 @@ B('Math Operations/Product','Prod',[620 60 650 100]);
 B('Math Operations/Gain','Vbus',[680 65 725 95],'Gain','Vbus');
 B('Sinks/Out1','v(t)',[760 73 790 87]);
 con(s,{'v*/1','1 sobre Vbus/1';'1 sobre Vbus/1','Abs/1';'1 sobre Vbus/1','Signo/1';'Abs/1','Pulso perdido/1'
- 'Pulso perdido/1','D 0..1/1';'D 0..1/1','Comparador/1';'Portadora/1','Comparador/2';'Comparador/1','a double/1'
- 'a double/1','Elegir/1';'conmutado/1','Elegir/2';'D 0..1/1','Elegir/3';'Signo/1','Prod/1';'Elegir/1','Prod/2'
+ 'Pulso perdido/1','D 0..1/1';'D 0..1/1','Compensacion/1';'Compensacion/1','con comp/1';'usar_comp/1','con comp/2'
+ 'D 0..1/1','con comp/3';'con comp/1','Driver medido/1';'Driver medido/1','con driver/1';'usar_driver/1','con driver/2'
+ 'con comp/1','con driver/3';'con driver/1','Comparador/1';'Portadora/1','Comparador/2';'Comparador/1','a double/1'
+ 'a double/1','Elegir/1';'conmutado/1','Elegir/2';'con driver/1','Elegir/3';'Signo/1','Prod/1';'Elegir/1','Prod/2'
  'Prod/1','Vbus/1';'Vbus/1','v(t)/1'});
 
 %% Sensor: ACS712 -> divisor RC -> ADC 12 bits -> amperes
