@@ -7,7 +7,7 @@ El torque de un motor de corriente continua de imán permanente es proporcional 
 
 Esta sección desarrolla el diseño de ese lazo de corriente: la conversión del comando en amperes, el cálculo del controlador según el apunte de la cátedra de Electrónica de Potencia \cite{oros2010}, su paso a tiempo discreto y su verificación en MATLAB y Simulink con el motor caracterizado en la Sección~\ref{sec:motor775}. El requisito principal es temporal: el lazo de efectos entrega un comando nuevo cada 2 ms, y la corriente debe alcanzar cada valor antes de que llegue el siguiente.
 
-\textbf{Estado.} El diseño está calculado, simulado y validado en banco, pero no implementado en el firmware del yoke. En banco se midió el pulso que entrega el driver (Subsección~\ref{sec:cc_driver}), se ensayó el motor en lazo abierto con comandos cada 2 ms (Subsección~\ref{sec:cc_banco}) y se ejecutó el lazo de corriente en un Arduino Pro Micro con el motor trabado (Subsección~\ref{sec:cc_banco_pi}). El firmware actual aplica el comando directamente como ciclo de trabajo a 490 Hz. Se señalan como supuestos los valores que no provienen de una medición. Las corrientes máximas de cada eje son una propuesta a validar con la reductora.
+\textbf{Estado.} El diseño está calculado, simulado y validado en banco, pero no implementado en el firmware del yoke. En banco se midió el pulso que entrega el driver (Subsección~\ref{sec:cc_driver}), se ensayó el motor en lazo abierto con comandos cada 2 ms (Subsección~\ref{sec:cc_banco}) y se ejecutó el lazo de corriente con el motor trabado en un Arduino Pro Micro y en una Raspberry Pi Pico 2, la placa del yoke (Subsección~\ref{sec:cc_banco_pi}). El firmware actual aplica el comando directamente como ciclo de trabajo a 490 Hz. Se señalan como supuestos los valores que no provienen de una medición. Las corrientes máximas de cada eje son una propuesta a validar con la reductora.
 
 \subsection{Origen de la información}
 \label{sec:cc_fuentes}
@@ -637,13 +637,54 @@ Los saltos que no entran en la banda de $\pm 0.15$ A al final de los 2 ms lo hac
 \label{fig:cc_banco_pi_exigente}
 \end{figure}
 
+\textbf{Saturación y períodos fuera de término.} Dos términos aparecen en lo que sigue.
+\begin{itemize}
+\item \emph{Salida saturada.} En cada período el PI calcula la tensión que necesita el motor. Si esa tensión supera el máximo disponible (aquí, el techo de 6.06 V del banco), se aplica el máximo y el resto se descarta: la salida está saturada. Ocurre en los saltos grandes, al comienzo, cuando el error es grande y el PI pide toda la tensión posible para que la corriente suba lo más rápido que permite la alimentación. Es un funcionamiento previsto. Mientras dura, el anti-windup (Subsección~\ref{sec:cc_aw}) impide que el integrador acumule el error que la tensión aplicada no puede corregir; sin él, al salir de la saturación la corriente se pasaría de la referencia.
+\item \emph{Período fuera de término.} En cada período de 50 $\mu$s el controlador mide la corriente, calcula y deja escrito el pulso del período siguiente (el retardo de un período del diseño). Si el cálculo termina después de que empezó ese período, el pulso nuevo recién rige en el subsiguiente, y el retardo pasa de 50 a 100 $\mu$s. El lazo sigue funcionando, pero reacciona algo más lento y con más sobrepico.
+\end{itemize}
+
+\textbf{Lectura de la Figura~\ref{fig:cc_saturacion}.} Simulación de un salto de 0 a 4.3 A y vuelta a 0 con el techo de 6.06 V del banco. Al pedir 4.3 A la tensión salta al máximo y queda saturada 0.95 ms (zona sombreada): la corriente sube con la pendiente que permite la tensión disponible y llega al 95\% en 1.03 ms. Cuando se acerca a la referencia, el PI sale de la saturación y la tensión baja a unos 4 V, la que sostiene 4.3 A con el eje trabado. Al volver a cero la saturación se repite en sentido opuesto (0.40 ms). Con los 20.7 V del diseño el mismo salto satura mucho menos tiempo y llega en unos 0.4 ms.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{figuras/control_corriente/saturacion.png}
+\caption{Saturación de la salida del PI en un salto de 0 a 4.3 A con el techo de tensión del banco (simulación): corriente y tensión pedida por el PI.}
+\label{fig:cc_saturacion}
+\end{figure}
+
 \textbf{Tiempo de cálculo.} El programa informa en cuántos períodos el pulso se escribió después del inicio del período siguiente: en ese caso rige un período más tarde, y el retardo pasa de uno a dos períodos. Con la primera versión ocurrió en el 2\% de los períodos de la lista y en el 9\% del peor caso, con 1.2 $\mu$s de holgura mínima cuando llegó a tiempo. Ese retardo adicional explica que la llegada media medida (0.62 ms) sea mayor que la del modelo (0.35 a 0.42 ms) y el sobrepico algo mayor. La primera versión buscaba el tramo de la curva recorriendo la tabla, lo que demora más con corrientes grandes; se reemplazó por la tabla de paso fijo descripta arriba, sin cambiar la compensación (el error respecto de la curva es el mismo). Al repetir el peor caso con esa versión, los períodos fuera de término bajaron del 9\% al 7\% y la holgura mínima fue de 0.7 $\mu$s; la llegada media pasó de 0.63 a 0.58 ms (modelo: 0.42 ms), el 98\% de los saltos llegó dentro de los 2 ms y el error en régimen quedó en 0.000 A de media y 0.029 A rms. La búsqueda en la tabla, entonces, no era la causa principal del retardo.
 
 Para identificarla, el programa pasó a contar por separado los períodos fuera de término con la salida saturada. En tres repeticiones del peor caso, la última con el eje firmemente trabado (en las anteriores se movía levemente), la salida estuvo saturada en el 9\% de los períodos y \emph{todos} los períodos fuera de término (980, 990 y 989 de 14\,000) fueron períodos saturados; sin saturación la holgura mínima fue de 1.4 a 2.3 $\mu$s. La causa es, entonces, el recálculo del anti-windup, que solo se ejecuta con la salida saturada y alarga el cálculo. Mientras la salida está saturada el pulso aplicado es el máximo de todos modos, de modo que el período adicional de retardo solo influye al salir de la saturación, en los saltos grandes. Con el eje firme los resultados fueron los mismos que con el eje que se movía: el 100\% de los saltos llegó dentro de los 2 ms, con llegada media de 0.62 ms (modelo: 0.42 ms), error en régimen de +0.02 A de media y 0.04 A rms, y diferencia con el modelo de 0.13 a 0.15 A rms. El leve movimiento del eje, por lo tanto, no explica esa diferencia.
 
 Como el integrador solo interviene en el período siguiente, su actualización (incluido el recálculo) se trasladó a después de escribir el pulso: el resultado es idéntico y el cálculo previo al pulso queda con una sola multiplicación. Al repetir el peor caso con el eje firme, la holgura mínima de los períodos en término subió de 0.4 a 6.4 $\mu$s, pero los períodos fuera de término bajaron solo al 6.2\%, otra vez todos con la salida saturada (869 de 1162 períodos saturados). Como el cálculo previo al pulso ya no depende de la saturación, la causa más probable, no verificada, es que en esos períodos la interrupción completa, con el recálculo y el registro, se extiende hasta el período siguiente y demora el comienzo de la siguiente. Los resultados de esa repetición fueron: 98\% de los saltos dentro de los 2 ms, llegada media de 0.60 ms (modelo: 0.42 ms), error en régimen de +0.02 A de media y 0.036 A rms, y diferencia con el modelo de 0.11 a 0.13 A rms. Corregirlo del todo exigiría acortar la interrupción completa del Pro Micro, sin efecto sobre el diseño: en el RP2350, a 150 MHz, el cálculo ocupa una fracción del período.
 
-\textbf{Conclusión.} El lazo diseñado, ejecutado con la corriente real del motor y el driver BTS7960, cumple el requisito: la corriente llega dentro de los 2 ms y se mantiene a unos 0.03 A de la referencia, y el modelo con PI reproduce la medida con 0.08 a 0.15 A de diferencia. Las limitaciones observadas son del Pro Micro, que trabaja al límite del tiempo disponible cuando la salida satura; el RP2350 del yoke funciona a 150 MHz, unas diez veces más rápido.
+\textbf{Repetición con la Raspberry Pi Pico 2.} Para eliminar la limitación de tiempo, el mismo ensayo se repitió con una Raspberry Pi Pico 2, la placa del yoke (RP2350 a 150 MHz, con unidad de punto flotante y conversor de 12 bits). El programa \code{captura_vuelo_pico2.ino} usa el mismo protocolo serie, de modo que \code{Capturar_Vuelo.m} y \code{Comparar_Vuelo.m} se emplean sin cambios salvo \code{cv.placa = 'pico2'}. Las conexiones son las del eje de roll del firmware: PWM en GP6 y GP7 (fase correcta, 20 kHz, \code{TOP} = 3749), habilitación en GP10 y el ACS712 en GP26 a través del divisor de 4.7 k$\Omega$ y 6.8 k$\Omega$ con 2.2 nF (la salida del sensor, de hasta 4.5 V, supera los 3.3 V que admite la entrada). La lógica del módulo IBT-2 se alimentó con 3.3 V. El PI se ejecuta en punto flotante en la interrupción de fin de cuenta del PWM, que cae en la mitad del pulso de encendido; allí se convierte la corriente, se calcula el PI con la compensación y se escribe el nivel del período siguiente. El primer intento no entregó tensión al motor por la alimentación del driver mal conectada.
+
+\begin{center}
+\begin{tabular}{lcc}\toprule
+Peor caso, eje trabado & Pro Micro & Pico 2\\\midrule
+Períodos fuera de término & 6.2\% & 0\\
+Holgura mínima & 6.4 $\mu$s & 21 $\mu$s\\
+Períodos con la salida saturada & 8.3\% & 8.5\%\\
+Error en régimen (últimos 0.5 ms de cada comando) & +0.02 A, 0.036 A rms & +0.03 A, 0.040 A rms\\
+Ruido de la medida en régimen & 0.056 A rms & 0.095 A rms\\
+Saltos dentro de 2 ms (banda de $\pm 0.15$ A) & 98\% & 90\%\\
+Llegada media con ese criterio & 0.60 ms & 1.30 ms\\
+Ídem, con mediana de 3 muestras & --- & 100\%, 0.55 ms\\\bottomrule
+\end{tabular}
+\end{center}
+Con la Pico 2 no hubo ningún período fuera de término, aunque la salida estuvo saturada en el 8.5\% de los períodos, y sobró al menos 21 $\mu$s de los 50 disponibles. El error en régimen fue el mismo que con el Pro Micro. En cambio, la medida resultó más ruidosa (0.095 A rms), con picos aislados de 0.2 a 0.3 A; el criterio de llegada, que exige quedar dentro de $\pm 0.15$ A hasta el final del comando, los cuenta como fallas aunque la corriente ya llegó. Con una mediana de tres muestras, que elimina esos picos sin retrasar la respuesta media, el 100\% de los saltos llega dentro de los 2 ms, con 0.55 ms de media, cerca de los 0.42 ms del modelo. El origen del ruido no se verificó: es probable que la muestra, tomada en la mitad de pulsos de pocos microsegundos, quede cerca de los flancos de conmutación, o que influya el camino de masa. El diseño del firmware prevé muestrear en el centro del tiempo apagado, lejos de los flancos, lo que queda por probar en el banco.
+
+\textbf{Lectura de la Figura~\ref{fig:cc_banco_pi_pico2}.} La corriente medida con el PI en la Pico 2 sigue a la pedida y, filtrada con la mediana, se superpone con la del modelo. Los puntos sueltos que se apartan son el ruido de la medida, no de la corriente: el modelo y la medida filtrada coinciden en cada escalón.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{figuras/control_corriente/banco_pi_pico2.png}
+\caption{Lazo de corriente en la Raspberry Pi Pico 2 con el motor trabado: perfil de peor caso, primeros 70 ms.}
+\label{fig:cc_banco_pi_pico2}
+\end{figure}
+
+\textbf{Conclusión.} El lazo diseñado, ejecutado con la corriente real del motor y el driver BTS7960, cumple el requisito: la corriente llega dentro de los 2 ms y se mantiene a unos 0.03 A de la referencia, y el modelo con PI reproduce la medida con 0.08 a 0.15 A de diferencia. En el Pro Micro el cálculo queda al límite del tiempo disponible cuando la salida satura; en la Pico 2, la placa del yoke, sobra más del 40\% del período y no hay retardos adicionales. La limitación que queda es el ruido de la medida con el conversor de la Pico 2.
 
 \subsection{Corriente y fuerza en la mano}
 \label{sec:cc_fuerza}
@@ -653,12 +694,13 @@ Que la corriente llegue a tiempo asegura el torque electromagnético, no la fuer
 \label{sec:cc_pasos}
 El modelo no incluye la regeneración hacia la fuente, la variación de temperatura durante el ensayo, ni el juego y el rendimiento de la reductora. El comportamiento del BTS7960 con pulsos cortos está representado por la curva medida con el eje trabado (Subsección~\ref{sec:cc_driver}), que puede variar con la corriente, la temperatura y el módulo.
 \begin{enumerate}
-\item Medir el ruido del ACS712 con el conversor del RP2350 y el divisor, y reemplazar el valor supuesto (con el Pro Micro: 0.026 A sin conmutar, limitado por la resolución, y 0.042 A con PWM).
+\item Medir el ruido del ACS712 con el conversor del RP2350 sin conmutar y reemplazar el valor supuesto (con el Pro Micro: 0.026 A sin conmutar, limitado por la resolución, y 0.042 A con PWM; con la Pico 2 y el PI en marcha: 0.095 A).
 \item Explicar la diferencia de resistencia entre el barrido del driver (0.61 a 0.76 $\Omega$) y los escalones (0.85 a 0.94 $\Omega$), y el comportamiento del driver con corriente chica o inversa (vacío).
 \item Definir la protección de la alimentación ante regeneración, el corte por sobrecorriente por hardware y el limitador $I^2t$.
 \item Implementar el algoritmo en el firmware: PWM centrado de 20 kHz, tabla de compensación del driver, muestra sincronizada y desfasada, PI con recálculo y una prueba en C++ que compare su salida con la de MATLAB.
 \item Repetir la curva del driver con el módulo y la fuente definitivos, y ajustar la tabla de compensación.
 \item Ensayar el lazo en banco con el eje libre y movido a mano (Subsección~\ref{sec:cc_banco_pi}).
+\item En la Pico 2, muestrear la corriente en el centro del tiempo apagado, como prevé el diseño, y revisar el camino de masa para reducir el ruido de la medida (0.095 A rms).
 \item Con la reductora, caracterizar ambos ejes (inercia, rozamiento, relación y rendimiento), cargar $J_{eje}$ en el modelo y ajustar $I_{FS}$.
 \item Repetir el cálculo para pitch con sus parámetros medidos.
 \end{enumerate}

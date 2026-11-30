@@ -48,7 +48,44 @@ for k_fp = 1:2
     legend('I* pedida','medida, PI en el Pro Micro','modelo con PI','Location','best');
     print(gcf, fullfile(dirf_fp, casos_fp{k_fp,2}), '-dpng', '-r150');
 end
-clear dir_fp reg_fp dirf_fp az ro gr ton_fp tef_fp t_obj t_ped tb sin_c tp con_c mdl_fp casos_fp k_fp t_fp im_fp ipi_fp ref_fp
+%% PI en la Raspberry Pi Pico 2 (perfil 'exigente', vuelo_ROLL_trabado_20261130_144458)
+archivo_vuelo = fullfile(reg_fp, 'vuelo_ROLL_trabado_20261130_144458.mat'); segmento = 1; usar_banco = 1;
+evalc('Parametros_Medicion'); sim(mdl_fp);
+t_fp = imed_ws(:,1); im_fp = imed_ws(:,2); ipi_fp = media_per(I_real, t_fp, Ts);
+ref_fp = interp1((0:numel(cmd_ws(:,2))-1)'*Ts_cmd, cmd_ws(:,2)*I_FS, t_fp, 'previous', 'extrap');
+figure('Position',[50 50 900 400]); hold on
+stairs(t_fp*1e3, ref_fp, 'k:', 'LineWidth', 1);
+plot(t_fp*1e3, im_fp, '.-', 'Color', az, 'MarkerSize', 6);
+plot(t_fp*1e3, movmedian(im_fp, 3), '-', 'Color', ro, 'LineWidth', 1);
+plot(t_fp*1e3, ipi_fp, '-', 'Color', gr, 'LineWidth', 1.2);
+grid on; xlim([0 70]); xlabel('Tiempo [ms]'); ylabel('Corriente [A]');
+legend('I* pedida','medida, PI en la Pico 2','medida, mediana de 3 muestras','modelo con PI','Location','best');
+print(gcf, fullfile(dirf_fp, 'banco_pi_pico2.png'), '-dpng', '-r150');
+
+%% Ejemplo de saturacion: salto de 0 a 4,3 A con el techo de 6,06 V del banco (modelo)
+evalc('Parametros_Medicion'); usar_banco = 0; Vmax = 6.06;
+cmd_ws = [0 0; 1e-3 4.3/I_FS; 5e-3 0]; t_fin_control = 8e-3; sim(mdl_fp);
+tt_fp = (0:2.5e-6:t_fin_control)';
+[tu_, iu_] = unique(I_real.Time); ii_fp = movmean(interp1(tu_, I_real.Data(iu_), tt_fp), 20);
+[tv_, iv_] = unique(V_motor.Time); vv_fp = interp1(tv_, V_motor.Data(iv_), tt_fp, 'previous');
+sat_fp = abs(abs(vv_fp) - Vmax) < 1e-6;
+figure('Position',[50 50 900 520]);
+subplot(2,1,1); hold on
+stairs(I_ref.Time*1e3, I_ref.Data(:), 'k:', 'LineWidth', 1); plot(tt_fp*1e3, ii_fp, 'Color', az, 'LineWidth', 1.3);
+grid on; xlim([0 8]); ylabel('Corriente [A]'); legend('I* pedida','corriente media','Location','northeast');
+subplot(2,1,2); hold on
+yl = [-7.5 7.5]; d_ = diff([0; sat_fp; 0]); ini_ = find(d_ == 1); fin_ = find(d_ == -1) - 1; hp_ = [];
+for q_ = 1:numel(ini_)
+    x1 = tt_fp(ini_(q_))*1e3; x2 = tt_fp(fin_(q_))*1e3;
+    hp_ = patch([x1 x2 x2 x1], [yl(1) yl(1) yl(2) yl(2)], [1 .9 .8], 'EdgeColor', 'none');
+    fprintf('saturada de %.2f a %.2f ms (%.2f ms)\n', x1, x2, x2 - x1);
+end
+hv_ = plot(tt_fp*1e3, vv_fp, 'Color', ro, 'LineWidth', 1.3); hm_ = yline(Vmax, 'k--'); yline(-Vmax, 'k--');
+grid on; xlim([0 8]); ylim(yl); xlabel('Tiempo [ms]'); ylabel('Tension pedida por el PI [V]');
+legend([hp_ hv_ hm_], {'salida saturada','tension pedida','techo \pm6,06 V'}, 'Location','southeast');
+print(gcf, fullfile(dirf_fp, 'saturacion.png'), '-dpng', '-r150');
+fprintf('llega al 95%% en %.2f ms\n', (tt_fp(find(ii_fp > 0.95*4.3, 1)) - 1e-3)*1e3);
+clear dir_fp reg_fp dirf_fp az ro gr ton_fp tef_fp t_obj t_ped tb sin_c tp con_c mdl_fp casos_fp k_fp t_fp im_fp ipi_fp ref_fp tt_fp tu_ iu_ ii_fp tv_ iv_ vv_fp sat_fp yl d_ ini_ fin_ hp_ hv_ hm_ q_ x1 x2
 
 function y = media_per(ts, t, Ts)
 [tu, iu] = unique(ts.Time); c = cumtrapz(tu, ts.Data(iu));
