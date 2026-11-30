@@ -96,6 +96,10 @@ if modo_pi
     nom_cv = {'medida con PI','modelo abierto','modelo con PI'};
     fprintf('PI en el banco: Kp %.3f V/A, Ki %.0f V/(A s), salida limitada a %.2f V; calculo tarde en %d periodos, holgura minima %.1f us\n', ...
         cap_cv.Kp, cap_cv.Ki, cap_cv.vmax_V, sum([res_cv.tarde]), min([res_cv.holgura_us]));
+    if isfield(cap_cv.seg, 'tarde_sat')
+        fprintf('  de los periodos tarde, %g con la salida saturada; saturada en %g periodos; holgura minima sin saturar %.1f us\n', ...
+            sum([cap_cv.seg(segs_cv).tarde_sat]), sum([cap_cv.seg(segs_cv).periodos_sat]), min([cap_cv.seg(segs_cv).holgura_libre_us]));
+    end
 else
     nom_cv = {'medida','modelo abierto','modelo con PI'};
 end

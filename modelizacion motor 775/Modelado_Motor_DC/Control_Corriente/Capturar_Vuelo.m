@@ -195,14 +195,19 @@ for s_ = 1:cv.segmentos
         'escala', v_('escala'), 'disparo', v_('disparo'), 'saturadas', v_('saturadas'), 'completa', v_('completa'));
     if es_pi_
         sg_.v_bornes(:) = NaN; sg_.a1_V(:) = NaN; sg_.tarde = v_('tarde'); sg_.holgura_us = v_('holgura_us');
+        nn_ = @(x) ternario_(isempty(x), NaN, x);     % sketches anteriores no informan estos campos
+        sg_.tarde_sat = nn_(v_('tarde_sat')); sg_.periodos_sat = nn_(v_('periodos_sat'));
+        sg_.holgura_libre_us = nn_(v_('holgura_libre_us'));
     end
     if isempty(cap.seg), cap.seg = sg_; else, cap.seg(end+1) = sg_; end
     if es_pi_
         nc_ = min(numel(u_), floor(numel(i_)/POR_CMD_));
         rr_ = repelem(u_(1:nc_) * cv.I_FS, POR_CMD_); ii_ = i_(1:nc_*POR_CMD_);
         fprintf(['Segmento %d/%d (PI): |I| max %.2f A; error rms respecto de I* %.3f A; calculo tarde en %d ' ...
-            'periodos, holgura minima %.1f us%s\n'], s_, cv.segmentos, max(abs(i_)), ...
-            sqrt(mean((ii_(POR_CMD_+1:end) - rr_(POR_CMD_+1:end)).^2)), sg_.tarde, sg_.holgura_us, ...
+            'periodos (%g con la salida saturada; saturada en %g periodos), holgura minima %.1f us ' ...
+            '(sin saturar %.1f us)%s\n'], s_, cv.segmentos, max(abs(i_)), ...
+            sqrt(mean((ii_(POR_CMD_+1:end) - rr_(POR_CMD_+1:end)).^2)), sg_.tarde, sg_.tarde_sat, ...
+            sg_.periodos_sat, sg_.holgura_us, sg_.holgura_libre_us, ...
             ternario_(sg_.disparo, '  CORTE', ''));
         if sg_.disparo, warning('Salto el corte de %.1f A: se detiene el ensayo (revisar cv.signo_acs).', cv.corte); break; end
         if s_ < cv.segmentos, pause(cv.pausa); end
@@ -244,7 +249,7 @@ archivo_vuelo = fullfile(carpeta_, sprintf('vuelo_%s_%s_%s.mat', eje, cap.condic
 save(archivo_vuelo, 'cap');
 fprintf('Guardado %s\nSiguiente paso: Comparar_Vuelo\n', archivo_vuelo);
 clear sp_ l_ s_ u_ ocr_ Dobj_ q_ i_ v_ cab_ apc_ sg_ origen_ carpeta_ Vbus0_ TOP_ OCR_MAX_ N_CMD_ POR_CMD_ Imax_ ...
-    kV_ a1_ p_ env_ es_pi_ apc1_ kocr_ kpQ_ kiQ_ awQ_ sp1_ o1_ pr_ cab1_ q1_ im_ rr_ ii_ vf_med_ vf_fin_ vf_ini_ va1_ vb_ v_bornes_ ok_ lista_ l2_ nc_ D_ iend_ q2_ n4_ txt_ dt_ o_max_ rI_
+    kV_ a1_ p_ env_ es_pi_ apc1_ kocr_ kpQ_ kiQ_ awQ_ sp1_ o1_ pr_ cab1_ q1_ im_ rr_ ii_ nn_ vf_med_ vf_fin_ vf_ini_ va1_ vb_ v_bornes_ ok_ lista_ l2_ nc_ D_ iend_ q2_ n4_ txt_ dt_ o_max_ rI_
 
 function [cab, q, a1] = leer_vuelo_(sp)
 % Lee la salida de v o w: cabecera "# vuelo ...", lineas "valores;n1;n2" y "FIN"
