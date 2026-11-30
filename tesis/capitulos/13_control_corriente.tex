@@ -46,7 +46,7 @@ donde $I^*$ es la corriente de referencia [A], $N$ la relación de la reductora 
 
 La elección de $I_{FS}$ está acotada por cuatro datos:
 \begin{itemize}
-\item \textbf{Corriente de rotor trabado.} Con el techo de PWM y 24 V, $0.863\cdot 24/0.869 = 23.8$ A. Es la corriente a la que tiende hoy el motor trabado con comando máximo, sin lazo. Supera el rango del ACS712 de 20 A y la capacidad de la fuente.
+\item \textbf{Corriente de rotor trabado.} Con el techo de PWM y 24 V, $0.863\cdot 24/0.916 = 22.6$ A. Es la corriente a la que tiende hoy el motor trabado con comando máximo, sin lazo. Supera el rango del ACS712 de 20 A y la capacidad de la fuente.
 \item \textbf{Límite térmico.} La corriente continua admisible se estimó en 1.8 A sin ventilación (Subsección~\ref{sec:motor775_e6}). Los valores mayores solo pueden sostenerse un tiempo corto, por lo que el firmware deberá incluir un limitador $I^2t$.
 \item \textbf{Rozamiento.} El motor despega con 0.39 A (Ensayo 5). Un comando menor que $0.39/I_{FS}$ no alcanza a moverlo: cuanto menor es $I_{FS}$, mayor es esa zona muerta.
 \item \textbf{Reductora.} Multiplica el torque por $N$, pero también el rozamiento, y la inercia del motor por $N^2$.
@@ -71,18 +71,18 @@ En roll se reemplazó la relación prevista de 1:3.7 por 1:13.7. Con la primera,
 \subsubsection{Planta}
 Se parte de la Ecuación~\eqref{eq:motor775_electrica}. La constante mecánica es unas 20 veces mayor que la eléctrica (Subsección~\ref{sec:motor775_modelo}), de modo que la fuerza contraelectromotriz se trata como una perturbación lenta y la planta se reduce a
 \begin{equation}
-G(s) = \frac{I(s)}{V(s)} = \frac{1/R}{1 + s\,\tau_e},\qquad \tau_e = \frac{L}{R} = \frac{0.50\ \text{mH}}{0.869\ \Omega} = 0.576\ \text{ms}.
+G(s) = \frac{I(s)}{V(s)} = \frac{1/R}{1 + s\,\tau_e},\qquad \tau_e = \frac{L}{R} = \frac{0.936\ \text{mH}}{0.916\ \Omega} = 1.02\ \text{ms}.
 \label{eq:cc_planta}
 \end{equation}
-Se usa la resistencia del circuito con el driver, porque es la que ve el controlador. Esa resistencia se ajustó con la tensión $d\,V_{B+}$ y, por lo tanto, incluye la pérdida de tensión del BTS7960. Cuando la simulación representa esa pérdida con la curva medida del driver (Subsección~\ref{sec:cc_driver}), la planta usa la resistencia del motor, 0.66 $\Omega$, y el controlador conserva las ganancias de diseño.
+$R$ y $L$ son los del ensayo en banco con escalones y el eje trabado (Subsección~\ref{sec:cc_banco}). La resistencia es el cociente entre la tensión medida en bornes y la corriente, de modo que no incluye la pérdida del driver, que se trata aparte con su curva medida (Subsección~\ref{sec:cc_driver}). La inductancia varía entre 0.8 y 1.3 mH según la corriente; 0.936 mH es el ajuste global. Un primer diseño usó la resistencia del circuito con el driver, ajustada con la tensión $d\,V_{B+}$ (0.869 $\Omega$), y la inductancia del medidor LCR a 10 kHz (0.50 mH, Sección~\ref{sec:motor775}); con la inductancia real, casi doble, ese controlador cruzaba a la mitad de la frecuencia prevista y llegaba en 1.6 ms en el peor salto. Por eso se recalculó con los valores medidos.
 
 \subsubsection{Frecuencia de PWM}
 El rizado de corriente del PWM unipolar es máximo con ciclo de trabajo 0.5 (ec. 7.51 del apunte):
 \begin{equation}
-\Delta I_{pp,\max} = \frac{V_d}{4\,L\,f_s} = \frac{24}{4\cdot 0.50\times10^{-3}\cdot 20\times10^{3}} = 0.60\ \text{A}.
+\Delta I_{pp,\max} = \frac{V_d}{4\,L\,f_s} = \frac{24}{4\cdot 0.936\times10^{-3}\cdot 20\times10^{3}} = 0.32\ \text{A}.
 \label{eq:cc_rizado}
 \end{equation}
-Se adopta $f_s = 20$ kHz, dentro del máximo de 25 kHz del BTS7960, con una compensación del pulso que entrega el driver. La elección se fundamenta en la Subsección~\ref{sec:cc_driver}, a partir del comportamiento medido del BTS7960. Con los 490 Hz actuales, el período (2.04 ms) es 3.5 veces $\tau_e$ y más largo que el propio período del lazo de efectos: la corriente casi alcanza su valor final en cada pulso, y no es posible regularla.
+Se adopta $f_s = 20$ kHz, dentro del máximo de 25 kHz del BTS7960, con una compensación del pulso que entrega el driver. La elección se fundamenta en la Subsección~\ref{sec:cc_driver}, a partir del comportamiento medido del BTS7960. Con los 490 Hz actuales, el período (2.04 ms) es el doble de $\tau_e$ y más largo que el propio período del lazo de efectos: la corriente casi alcanza su valor final en cada pulso, y no es posible regularla.
 
 \subsubsection{Cálculo de las ganancias}
 El controlador es $C(s) = K_p + K_i/s$. Según las ec. 7.68 y 7.71 del apunte, el cero se ubica sobre el polo eléctrico y la ganancia fija la frecuencia de cruce $\omega_c$. Si la salida del controlador se expresa en volts y el ciclo de trabajo se obtiene dividiendo por la tensión de alimentación, $k_{PWM} = 1$ y
@@ -92,8 +92,8 @@ El controlador es $C(s) = K_p + K_i/s$. Según las ec. 7.68 y 7.71 del apunte, e
 \end{equation}
 El lazo cerrado ideal es de primer orden, con constante de tiempo $1/\omega_c$ y margen de fase de $90^\circ$. El apunte recomienda un cruce entre una y dos décadas por debajo de $f_s$, es decir, entre 200 y 2000 Hz. Con $f_c = 1$ kHz ($f_s/20$):
 \[
-K_p = 2\pi\cdot1000\cdot0.50\times10^{-3} = 3.14\ \text{V/A},\qquad
-K_i = 2\pi\cdot1000\cdot0.8687 = 5458\ \text{V/(A}\cdot\text{s)}.
+K_p = 2\pi\cdot1000\cdot0.936\times10^{-3} = 5.88\ \text{V/A},\qquad
+K_i = 2\pi\cdot1000\cdot0.916 = 5755\ \text{V/(A}\cdot\text{s)}.
 \]
 
 \textbf{Validación del procedimiento.} Antes de aplicarlo al motor 775 se reprodujo en MATLAB el ejemplo numérico del apunte (Tabla 7.3, pág. 7.38: $R_a = 2\ \Omega$, $L_a = 5.2$ mH, $k_{PWM} = 12$, cruce en 1 kHz). Se obtuvo $k_{iI} = 1047.2$, $k_{pI} = 2.723$, cruce en 1000.0 Hz y margen de fase de $90.0^\circ$. El apunte (pág. 7.41) indica 1050.0 y 2.73.
@@ -106,17 +106,17 @@ El firmware medirá la corriente una vez por período ($T_s = 50\ \mu$s), calcul
 \begin{center}
 \begin{tabular}{ccccc}\toprule
 $f_c$ [Hz] & Margen de fase & Margen de ganancia & Establecimiento al 2\% & Sobrepico\\\midrule
-300 & $80.8^\circ$ & 20.9 dB & 1.75 ms & 0.0\%\\
-500 & $75.8^\circ$ & 16.4 dB & 0.95 ms & 0.3\%\\
-800 & $68.4^\circ$ & 12.4 dB & 0.45 ms & 0.6\%\\
-\textbf{1000} & $\mathbf{63.3^\circ}$ & \textbf{10.4 dB} & \textbf{0.45 ms} & \textbf{2.2\%}\\
-1500 & $50.4^\circ$ & 6.9 dB & 0.55 ms & 20.2\%\\
-2000 & $37.2^\circ$ & 4.4 dB & 0.80 ms & 45.0\%\\\bottomrule
+300 & $81.5^\circ$ & 20.7 dB & 1.80 ms & 0.1\%\\
+500 & $76.4^\circ$ & 16.3 dB & 0.95 ms & 0.2\%\\
+800 & $68.6^\circ$ & 12.2 dB & 0.50 ms & 0.3\%\\
+\textbf{1000} & $\mathbf{63.3^\circ}$ & \textbf{10.3 dB} & \textbf{0.30 ms} & \textbf{1.9\%}\\
+1500 & $50.0^\circ$ & 6.7 dB & 0.55 ms & 20.8\%\\
+2000 & $36.4^\circ$ & 4.2 dB & 0.80 ms & 46.6\%\\\bottomrule
 \end{tabular}
 \end{center}
 Con 300 Hz, el establecimiento consume casi todo el intervalo de 2 ms. Por encima de 1 kHz el sobrepico crece y el tiempo ya no mejora. Se adopta 1 kHz.
 
-\textbf{Lectura de la Figura~\ref{fig:cc_bode}.} La curva continua es el diseño del apunte: la magnitud cae 20 dB por década, cruza 0 dB en 1 kHz y la fase es constante en $-90^\circ$. La curva de trazos es el lazo discreto con el retardo de cálculo: su magnitud casi coincide, pero la fase cae con la frecuencia, hasta cruzar $-180^\circ$ cerca de 3.3 kHz. En el cruce (963 Hz) quedan $63.3^\circ$ de margen, en lugar de $90^\circ$.
+\textbf{Lectura de la Figura~\ref{fig:cc_bode}.} La curva continua es el diseño del apunte: la magnitud cae 20 dB por década, cruza 0 dB en 1 kHz y la fase es constante en $-90^\circ$. La curva de trazos es el lazo discreto con el retardo de cálculo: su magnitud casi coincide, pero la fase cae con la frecuencia, hasta cruzar $-180^\circ$ cerca de 3.3 kHz. En el cruce (980 Hz) quedan $63.3^\circ$ de margen, en lugar de $90^\circ$. Como el cero del PI cancela el polo de la planta, estos márgenes dependen del cruce y del retardo, y casi no de $R$ y $L$: el primer diseño, con 0.869 $\Omega$ y 0.50 mH, daba los mismos valores.
 
 \begin{figure}[H]
 \centering
@@ -132,13 +132,13 @@ v_k &= K_p\,e_k + x_k, & v^{sat}_k &= \sat(v_k, \pm V_{max}),\nonumber\\
 x_{k+1} &= x_k + K_i T_s\left[e_k + \frac{v^{sat}_k - v_k}{K_p}\right], & D_k &= \frac{v^{sat}_k}{V_{bus}},
 \label{eq:cc_algoritmo}
 \end{align}
-donde $x$ es el estado del integrador, obtenido con la sustitución $s \to (z-1)/T_s$, una de las reglas de digitalización usadas en Sistemas de Control \cite{sistcontrol2025} (examen integrador, tema 4.3). La otra regla de la materia, la bilineal o de Tustin, $s \to \frac{2}{T_s}\frac{z-1}{z+1}$ (segundo parcial), da márgenes casi iguales, $62.9^\circ$ y 10.1 dB frente a $63.3^\circ$ y 10.4 dB. Se conserva la primera porque el integrador no depende del error del mismo período, lo que evita un lazo algebraico con el anti-windup. $x$ se expresa en volts, $V_{max} = (220/255)\,V_{bus} = 20.7$ V y $D$ el ciclo de trabajo con signo, que se aplica en el período siguiente.
+donde $x$ es el estado del integrador, obtenido con la sustitución $s \to (z-1)/T_s$, una de las reglas de digitalización usadas en Sistemas de Control \cite{sistcontrol2025} (examen integrador, tema 4.3). La otra regla de la materia, la bilineal o de Tustin, $s \to \frac{2}{T_s}\frac{z-1}{z+1}$ (segundo parcial), da márgenes casi iguales, $62.9^\circ$ y 10.1 dB frente a $63.3^\circ$ y 10.3 dB. Se conserva la primera porque el integrador no depende del error del mismo período, lo que evita un lazo algebraico con el anti-windup. $x$ se expresa en volts, $V_{max} = (220/255)\,V_{bus} = 20.7$ V y $D$ el ciclo de trabajo con signo, que se aplica en el período siguiente.
 
 \subsubsection{Anti-windup}
 \label{sec:cc_aw}
-En los saltos grandes, $K_p\,e$ supera la tensión disponible y la salida satura. El apunte propone congelar el integrador mientras la salida está saturada y el error empuja en el mismo sentido (secc. 7.9.7). La Ecuación~\eqref{eq:cc_algoritmo} usa en cambio el recálculo (\emph{back-calculation}) que presenta \cite{astrom2020} (secc. 11.4, Figura 11.11, págs. 11-16 y 11-17): una realimentación adicional lleva al integrador, con ganancia $k_{aw}$, la diferencia entre la salida aplicada y la pedida. Esa diferencia es nula sin saturación, de modo que no altera el diseño lineal. La referencia indica que $k_{aw}$ grande acorta el reinicio, que excesivo amplifica el ruido, y que una elección razonable es un múltiplo de la ganancia integral. Aquí $k_{aw} = K_i/K_p = 1/\tau_e = 1737\ \text{s}^{-1}$. Con esa elección, el integrador acumula solo el error que la tensión realmente aplicada pudo atender. Como el cero del PI coincide con el polo de la planta, eso evita la cola lenta, de constante $\tau_e$, que deja el congelamiento. En la simulación de referencia con comandos al azar e $I_{FS} = 10$ A, el error al final de los 2 ms fue de 0.15 A con congelamiento y 0.04 A con recálculo.
+En los saltos grandes, $K_p\,e$ supera la tensión disponible y la salida satura. El apunte propone congelar el integrador mientras la salida está saturada y el error empuja en el mismo sentido (secc. 7.9.7). La Ecuación~\eqref{eq:cc_algoritmo} usa en cambio el recálculo (\emph{back-calculation}) que presenta \cite{astrom2020} (secc. 11.4, Figura 11.11, págs. 11-16 y 11-17): una realimentación adicional lleva al integrador, con ganancia $k_{aw}$, la diferencia entre la salida aplicada y la pedida. Esa diferencia es nula sin saturación, de modo que no altera el diseño lineal. La referencia indica que $k_{aw}$ grande acorta el reinicio, que excesivo amplifica el ruido, y que una elección razonable es un múltiplo de la ganancia integral. Aquí $k_{aw} = K_i/K_p = 1/\tau_e = 979\ \text{s}^{-1}$. Con esa elección, el integrador acumula solo el error que la tensión realmente aplicada pudo atender. Como el cero del PI coincide con el polo de la planta, eso evita la cola lenta, de constante $\tau_e$, que deja el congelamiento. En la simulación de referencia con comandos al azar e $I_{FS} = 10$ A, el error al final de los 2 ms fue de 0.16 A con congelamiento y 0.04 A con recálculo.
 
-\textbf{Lectura de la Figura~\ref{fig:cc_aw}.} Ambas curvas coinciden mientras la tensión está saturada, porque la pendiente la fija la alimentación. Sin anti-windup, el integrador acumuló de más y la corriente llega a unos 11.4 A antes de volver a los 8.63 A pedidos. Con el recálculo, el sobrepico es de unos 0.3 A.
+\textbf{Lectura de la Figura~\ref{fig:cc_aw}.} Ambas curvas coinciden mientras la tensión está saturada, porque la pendiente la fija la alimentación. Sin anti-windup, el integrador acumuló de más y la corriente llega a unos 12.4 A antes de volver a los 8.63 A pedidos. Con el recálculo, el sobrepico es menor que 0.1 A.
 
 \begin{figure}[H]
 \centering
@@ -148,7 +148,7 @@ En los saltos grandes, $K_p\,e$ supera la tensión disponible y la salida satura
 \end{figure}
 
 \subsubsection{Prealimentaciones descartadas}
-Se probaron dos términos adicionales. Sumar $R\,I^*$ es contraproducente: el PI ya cancela el polo eléctrico, y en la simulación con comandos al azar ($I_{FS}=5$ A) el sobrepico pasó de 0.18 a 1.40 A. Sumar $K_e\,\omega$ con la velocidad del encoder cada 2 ms no mejoró el resultado: con rotor libre, el error final fue 0.066 A, frente a 0.060 A sin él. El bloque queda en el modelo, desactivado.
+Se probaron dos términos adicionales. Sumar $R\,I^*$ es contraproducente: el PI ya cancela el polo eléctrico, y en la simulación con comandos al azar ($I_{FS}=5$ A) el sobrepico pasó de 0.12 a 0.77 A. Sumar $K_e\,\omega$ con la velocidad del encoder cada 2 ms no mejoró el resultado: con rotor libre, el error final fue 0.059 A con y sin él. El bloque queda en el modelo, desactivado.
 
 \subsection{Estabilidad y márgenes}
 \label{sec:cc_estabilidad}
@@ -166,17 +166,17 @@ La referencia da como valores razonables $\varphi_m = 30^\circ$--$60^\circ$, $g_
 \begin{center}
 \begin{tabular}{lccl}\toprule
 Medida & Nominal & Con el filtro del sensor & Valor razonable \cite{astrom2020}\\\midrule
-Margen de fase & $63.3^\circ$ & $60.8^\circ$ & $30^\circ$--$60^\circ$\\
-Margen de ganancia & 10.4 dB (3.32) & 10.2 dB (3.23) & 6--14 dB (2--5)\\
+Margen de fase & $63.3^\circ$ & $60.7^\circ$ & $30^\circ$--$60^\circ$\\
+Margen de ganancia & 10.3 dB (3.27) & 10.1 dB (3.20) & 6--14 dB (2--5)\\
 Margen de estabilidad $s_m$ & 0.65 & 0.63 & 0.5--0.8\\
-Sensibilidad máxima $M_s$ & 1.53 & 1.58 & 1.25--2 ($1/s_m$)\\
-Margen de retardo & 183 $\mu$s (3.7 períodos) & 176 $\mu$s & ---\\
-Cruce de ganancia / de fase & 963 / 3326 Hz & 957 / 3036 Hz & ---\\\bottomrule
+Sensibilidad máxima $M_s$ & 1.54 & 1.59 & 1.25--2 ($1/s_m$)\\
+Margen de retardo & 180 $\mu$s (3.6 períodos) & 173 $\mu$s & ---\\
+Cruce de ganancia / de fase & 980 / 3331 Hz & 974 / 3037 Hz & ---\\\bottomrule
 \end{tabular}
 \end{center}
-La segunda columna agrega el polo del divisor (6.1 $\mu$s) y el del ACS712 (80 kHz \cite{acs712}). Ambas cumplen los valores recomendados, y el margen de fase alcanza o supera levemente el extremo superior: se prefirió poco sobrepico. En la frecuencia de muestreo y el cruce elegidos, la pérdida de fase de un PI que cancela el polo se explica por el retardo equivalente de unas 1.5 muestras: $360^\circ\cdot 963\cdot 1.5\cdot 50\times10^{-6} = 26^\circ$, y quedarían $90^\circ - 26^\circ = 64^\circ$, de acuerdo con el valor calculado.
+La segunda columna agrega el polo del divisor (6.1 $\mu$s) y el del ACS712 (80 kHz \cite{acs712}). Ambas cumplen los valores recomendados, y el margen de fase alcanza o supera levemente el extremo superior: se prefirió poco sobrepico. En la frecuencia de muestreo y el cruce elegidos, la pérdida de fase de un PI que cancela el polo se explica por el retardo equivalente de unas 1.5 muestras: $360^\circ\cdot 980\cdot 1.5\cdot 50\times10^{-6} = 26^\circ$, y quedarían $90^\circ - 26^\circ = 64^\circ$, de acuerdo con el valor calculado.
 
-\textbf{Lectura de la Figura~\ref{fig:cc_margenes}.} El segmento del panel superior mide el margen de ganancia: en la frecuencia en que la fase llega a $-180^\circ$, la magnitud está 10.4 dB por debajo de 0 dB. El del panel inferior mide el margen de fase: en la frecuencia en que la magnitud cruza 0 dB, faltan $63.3^\circ$ para llegar a $-180^\circ$.
+\textbf{Lectura de la Figura~\ref{fig:cc_margenes}.} El segmento del panel superior mide el margen de ganancia: en la frecuencia en que la fase llega a $-180^\circ$, la magnitud está 10.3 dB por debajo de 0 dB. El del panel inferior mide el margen de fase: en la frecuencia en que la magnitud cruza 0 dB, faltan $63.3^\circ$ para llegar a $-180^\circ$.
 
 \begin{figure}[H]
 \centering
@@ -185,7 +185,7 @@ La segunda columna agrega el polo del divisor (6.1 $\mu$s) y el del ACS712 (80 k
 \label{fig:cc_margenes}
 \end{figure}
 
-\textbf{Lectura de la Figura~\ref{fig:cc_nyquist}.} El lazo no tiene polos inestables (solo el integrador, en $z=1$, equivalente al origen). En ese caso, el lazo cerrado es estable si y solo si la curva no encierra el punto $-1$ (criterio de Nyquist simplificado, \cite{astrom2020}, Teorema 10.1, pág. 10-6; enunciado en tiempo continuo, se aplica aquí a la respuesta en frecuencia del lazo muestreado). La curva corta el eje real negativo en $-0.30$, es decir, $1/3.32$, a la derecha de $-1$: no lo encierra. El círculo en torno de $-1$, de radio $s_m = 0.65$, es tangente a la curva en su punto más cercano.
+\textbf{Lectura de la Figura~\ref{fig:cc_nyquist}.} El lazo no tiene polos inestables (solo el integrador, en $z=1$, equivalente al origen). En ese caso, el lazo cerrado es estable si y solo si la curva no encierra el punto $-1$ (criterio de Nyquist simplificado, \cite{astrom2020}, Teorema 10.1, pág. 10-6; enunciado en tiempo continuo, se aplica aquí a la respuesta en frecuencia del lazo muestreado). La curva corta el eje real negativo en $-0.31$, es decir, $1/3.27$, a la derecha de $-1$: no lo encierra. El círculo en torno de $-1$, de radio $s_m = 0.65$, es tangente a la curva en su punto más cercano.
 
 \begin{figure}[H]
 \centering
@@ -194,7 +194,7 @@ La segunda columna agrega el polo del divisor (6.1 $\mu$s) y el del ACS712 (80 k
 \label{fig:cc_nyquist}
 \end{figure}
 
-\textbf{Lectura de la Figura~\ref{fig:cc_lgr}.} Un sistema discreto es asintóticamente estable si y solo si todos sus autovalores tienen módulo menor que 1 \cite{astrom2008} (pág. 165). Los polos de lazo cerrado del diseño son $0.9118$ y $0.5025 \pm 0.2210i$, de módulo 0.549: todos están dentro del círculo unidad. El primero está junto al cero del PI, $1 - T_s/\tau_e = 0.913$: proviene del polo eléctrico ($e^{-T_s/\tau_e} = 0.917$), casi cancelado, y no domina la respuesta a la referencia; sí aparece, lento, frente a perturbaciones o saturaciones, que es la razón del anti-windup de la Subsección~\ref{sec:cc_aw}. Al aumentar la ganancia, el par complejo se desplaza hacia el círculo y lo alcanza para $k = 3.32$, el mismo valor que el margen de ganancia.
+\textbf{Lectura de la Figura~\ref{fig:cc_lgr}.} Un sistema discreto es asintóticamente estable si y solo si todos sus autovalores tienen módulo menor que 1 \cite{astrom2008} (pág. 165). Los polos de lazo cerrado del diseño son $0.9509$ y $0.5007 \pm 0.2366i$, de módulo 0.554: todos están dentro del círculo unidad. El primero está junto al cero del PI, $1 - T_s/\tau_e = 0.951$: proviene del polo eléctrico ($e^{-T_s/\tau_e} = 0.952$), casi cancelado, y no domina la respuesta a la referencia; sí aparece, lento, frente a perturbaciones o saturaciones, que es la razón del anti-windup de la Subsección~\ref{sec:cc_aw}. Al aumentar la ganancia, el par complejo se desplaza hacia el círculo y lo alcanza para $k = 3.27$, el mismo valor que el margen de ganancia.
 
 \begin{figure}[H]
 \centering
@@ -204,29 +204,30 @@ La segunda columna agrega el polo del divisor (6.1 $\mu$s) y el del ACS712 (80 k
 \end{figure}
 
 \subsubsection{Error en régimen}
-El lazo tiene un integrador: es de tipo 1. Según la clasificación por constantes de error \cite{sistcontrol2025} (primer parcial, tema 1), sigue un escalón sin error y una rampa con error constante. Por eso la corriente alcanza exactamente cada referencia, que es constante durante 2 ms. La fuerza contraelectromotriz actúa como perturbación: si crece como una rampa de pendiente $\dot e_a$, el error es $\dot e_a/K_i$, de 1.8 mA para 10 V/s.
+El lazo tiene un integrador: es de tipo 1. Según la clasificación por constantes de error \cite{sistcontrol2025} (primer parcial, tema 1), sigue un escalón sin error y una rampa con error constante. Por eso la corriente alcanza exactamente cada referencia, que es constante durante 2 ms. La fuerza contraelectromotriz actúa como perturbación: si crece como una rampa de pendiente $\dot e_a$, el error es $\dot e_a/K_i$, de 1.7 mA para 10 V/s.
 
 \subsubsection{Robustez}
-Los parámetros reales difieren de los nominales. La tabla recalcula los márgenes manteniendo las ganancias y el filtro del sensor, y cambiando la planta. Los valores de $R$ cubren el calentamiento y la resistencia del motor solo (0.66 $\Omega$); los de $L$ y $V_{bus}$, variaciones supuestas.
+Los parámetros reales difieren de los nominales. La tabla recalcula los márgenes manteniendo las ganancias y el filtro del sensor, y cambiando la planta. Los casos cubren lo medido: $R$ de 0.85 a 0.94 $\Omega$ en los escalones y 0.61 a 0.76 $\Omega$ en el barrido del driver, con margen para el calentamiento; $L$ de 0.8 a 1.3 mH según la corriente, y 0.50 mH con el medidor LCR a 10 kHz (Subsección~\ref{sec:cc_banco}). Las variaciones de $V_{bus}$ son supuestas.
 \begin{center}
 \begin{tabular}{lcccc}\toprule
 Caso & Margen de fase & Margen de ganancia & $s_m$ & Margen de retardo\\\midrule
-Nominal & $60.8^\circ$ & 10.2 dB & 0.63 & 176 $\mu$s\\
-$R$ +30\% & $66.1^\circ$ & 10.4 dB & 0.65 & 197 $\mu$s\\
-$R = 0.66\ \Omega$ & $56.7^\circ$ & 10.1 dB & 0.62 & 162 $\mu$s\\
-$L$ +30\% & $62.2^\circ$ & 12.4 dB & 0.70 & 228 $\mu$s\\
-$L$ $-30$\% & $54.5^\circ$ & 7.4 dB & 0.52 & 114 $\mu$s\\
-$L$ $-30$\% y $R$ +30\% & $60.4^\circ$ & 7.6 dB & 0.54 & 130 $\mu$s\\
-$V_{bus}$ +10\% & $58.0^\circ$ & 9.4 dB & 0.60 & 153 $\mu$s\\
-$V_{bus}$ $-10$\% & $63.5^\circ$ & 11.1 dB & 0.67 & 205 $\mu$s\\\bottomrule
+Nominal & $60.7^\circ$ & 10.1 dB & 0.63 & 173 $\mu$s\\
+$R$ +30\% & $63.6^\circ$ & 10.1 dB & 0.63 & 183 $\mu$s\\
+$R = 0.66\ \Omega$ & $58.1^\circ$ & 10.0 dB & 0.62 & 165 $\mu$s\\
+$L = 1.3$ mH & $65.1^\circ$ & 12.8 dB & 0.72 & 255 $\mu$s\\
+$L = 0.8$ mH & $57.3^\circ$ & 8.7 dB & 0.58 & 140 $\mu$s\\
+$L = 0.50$ mH (LCR) & $40.6^\circ$ & 4.9 dB & 0.38 & 63 $\mu$s\\
+$L = 0.50$ mH y $R$ +30\% & $43.8^\circ$ & 5.0 dB & 0.40 & 68 $\mu$s\\
+$V_{bus}$ +10\% & $57.9^\circ$ & 9.2 dB & 0.60 & 150 $\mu$s\\
+$V_{bus}$ $-10$\% & $63.6^\circ$ & 11.0 dB & 0.66 & 201 $\mu$s\\\bottomrule
 \end{tabular}
 \end{center}
-El caso más desfavorable es una inductancia 30\% menor, y aun así cumple los valores recomendados. La inductancia medida varía con la frecuencia: 0.656 mH a 1 kHz, 0.50 mH a 10 kHz y un mínimo de 0.464 mH entre posiciones. El ensayo de $-30\%$ (0.35 mH) es más exigente que ese mínimo.
+En todo el rango de inductancia medido en banco (0.8 a 1.3 mH) se cumplen los valores recomendados. Solo con los 0.50 mH del medidor LCR, que no representan los transitorios de milisegundos, el margen de ganancia (4.9 dB) y $s_m$ (0.38) quedan por debajo; el lazo sigue siendo estable, pero más oscilatorio. Si el motor del firmware mostrara una inductancia tan baja, habría que reducir $K_p$.
 
-Los márgenes también justifican la elección de $f_c$: con 1500 Hz se obtienen $50.4^\circ$, 6.9 dB y $s_m = 0.50$, en el límite recomendado sin dejar reserva para esas variaciones; con 2000 Hz, $37.2^\circ$, 4.4 dB y $s_m = 0.36$, fuera de los valores recomendados.
+Los márgenes también justifican la elección de $f_c$: con 1500 Hz se obtienen $50.0^\circ$, 6.7 dB y $s_m = 0.49$, en el límite recomendado sin dejar reserva para esas variaciones; con 2000 Hz, $36.4^\circ$, 4.2 dB y $s_m = 0.35$, fuera de los valores recomendados.
 
 \subsubsection{Comprobación en Simulink}
-El margen de ganancia es una predicción verificable. En el modelo, con tensión promediada, el filtro del sensor, sin ruido y con un escalón pequeño (0.3 A) que no satura al comienzo, se multiplicaron $K_p$ y $K_i$ por un mismo factor. El límite calculado para ese caso es 3.28.
+El margen de ganancia es una predicción verificable. En el modelo, con tensión promediada, el filtro del sensor, sin ruido y con un escalón pequeño (0.3 A) que no satura al comienzo, se multiplicaron $K_p$ y $K_i$ por un mismo factor. El límite calculado para ese caso es 3.22.
 
 \textbf{Lectura de la Figura~\ref{fig:cc_margen_sim}.} Con el diseño ($\times 1$) la respuesta es rápida y casi sin sobrepico. Con $\times 2$ oscila y se amortigua. Con $\times 3$, debajo del límite, la oscilación decrece despacio. Con $\times 3.5$, encima del límite, crece hasta que la saturación la limita. La simulación confirma que el límite está entre 3 y 3.5.
 
@@ -427,7 +428,7 @@ A 20 kHz no se aplicaron 20 y 25 $\mu$s, que habrían dado más de 8.5 A.
 \label{fig:cc_driver_curva}
 \end{figure}
 
-\textbf{Consecuencia a 20 kHz.} El período es de 50 $\mu$s, de modo que los 5.6 $\mu$s sin conducción equivalen a un ciclo de trabajo del 11\%, y los 2.3 $\mu$s de los pulsos largos, a 1.1 V de los 24 V. Sin corregir, las corrientes chicas no se alcanzan: a rotor trabado, un pulso de 8 $\mu$s (16\%), que con un driver ideal daría 5.8 A, dio 1.74 A.
+\textbf{Consecuencia a 20 kHz.} El período es de 50 $\mu$s, de modo que los 5.6 $\mu$s sin conducción equivalen a un ciclo de trabajo del 11\%, y los 2.3 $\mu$s de los pulsos largos, a 1.1 V de los 24 V. Sin corregir, las corrientes chicas no se alcanzan: a rotor trabado, un pulso de 8 $\mu$s (16\%), que con un driver ideal daría 4.2 A, dio 1.74 A.
 
 \textbf{Compensación.} El controlador calcula el pulso efectivo que necesita, $t_{ef} = |v^*|\,T_s / V_{B+}$, y pide al driver el pulso $t_{on}$ que, según la curva medida, lo entrega (interpolación lineal de la inversa de la curva, de nueve puntos). En el modelo es el bloque \emph{Compensacion} (Figura~\ref{fig:cc_sim_pwm}), y en el firmware será una tabla del mismo tamaño. La parte de la pérdida que la tabla no represente la corrige el integrador del PI.
 
@@ -436,15 +437,15 @@ A 20 kHz no se aplicaron 20 y 25 $\mu$s, que habrían dado más de 8.5 A.
 \begin{center}\small\setlength{\tabcolsep}{3pt}
 \begin{tabular}{lccccc}\toprule
 Caso & Llegada peor & Llegada media & Error final & Error, 0.25 A & Rizado p-p\\\midrule
-20 kHz, driver ideal (diseño) & 0.27 ms & 0.23 ms & 0.032 A & 0.019 A & 0.40 A\\
-20 kHz, curva medida, sin compensar & 1.95 ms & 0.96 ms & 0.266 A & 0.266 A & 0.80 A\\
-20 kHz, curva medida, compensada & 0.66 ms & 0.42 ms & 0.054 A & 0.015 A & 0.39 A\\
-20 kHz, compensada, curva $+1\ \mu$s & 1.95 ms & 0.89 ms & 0.088 A & 0.053 A & 0.49 A\\
-20 kHz, compensada, curva $-1\ \mu$s & 1.09 ms & 0.36 ms & 0.041 A & 0.024 A & 0.37 A\\
-10 kHz, curva medida, sin compensar & 1.90 ms & 1.05 ms & 0.270 A & 0.270 A & 1.05 A\\
-10 kHz, curva medida, compensada & 1.36 ms & 0.98 ms & 0.165 A & 0.042 A & 1.21 A\\
-5 kHz, curva medida, sin compensar & 1.80 ms & 1.64 ms & 1.060 A & 0.253 A & 2.67 A\\
-5 kHz, curva medida, compensada & 1.80 ms & 1.62 ms & 1.315 A & 0.259 A & 2.52 A\\\bottomrule
+20 kHz, driver ideal & 0.43 ms & 0.26 ms & 0.034 A & 0.025 A & 0.27 A\\
+20 kHz, curva medida, sin compensar & 1.95 ms & 1.05 ms & 0.274 A & 0.274 A & 0.39 A\\
+20 kHz, curva medida, compensada & 0.43 ms & 0.26 ms & 0.034 A & 0.027 A & 0.27 A\\
+20 kHz, compensada, curva $+1\ \mu$s & 0.62 ms & 0.34 ms & 0.083 A & 0.026 A & 0.29 A\\
+20 kHz, compensada, curva $-1\ \mu$s & 0.85 ms & 0.34 ms & 0.074 A & 0.032 A & 0.31 A\\
+10 kHz, curva medida, sin compensar & 1.90 ms & 1.00 ms & 0.290 A & 0.290 A & 0.46 A\\
+10 kHz, curva medida, compensada & 0.55 ms & 0.47 ms & 0.059 A & 0.047 A & 0.51 A\\
+5 kHz, curva medida, sin compensar & 1.80 ms & 1.18 ms & 0.409 A & 0.250 A & 1.69 A\\
+5 kHz, curva medida, compensada & 1.12 ms & 1.01 ms & 0.114 A & 0.114 A & 1.60 A\\\bottomrule
 \end{tabular}
 \end{center}
 
@@ -459,11 +460,11 @@ Caso & Llegada peor & Llegada media & Error final & Error, 0.25 A & Rizado p-p\\
 
 \textbf{Elección.} Se adopta $f_s = 20$ kHz con compensación, por las siguientes razones:
 \begin{itemize}
-\item Con la compensación, la corriente llega en 0.66 ms en el peor salto, la tercera parte de los 2 ms disponibles, y sigue 0.25 A con 0.015 A de error. Es el único caso con la curva medida que cumple el requisito con holgura.
-\item Bajar la frecuencia no mejora el resultado: el cruce baja a 500 Hz (10 kHz) o a 250 Hz (5 kHz), la llegada se acerca a los 2 ms y el rizado crece hasta 1.2 y 2.5 A pico a pico.
+\item Con la compensación, la corriente llega en 0.43 ms en el peor salto, menos de la cuarta parte de los 2 ms disponibles, y sigue 0.25 A con 0.027 A de error: el mismo resultado que con un driver ideal.
+\item Bajar la frecuencia no mejora el resultado. A 10 kHz, con el cruce en 500 Hz, la llegada pasa a 0.55 ms, el error final casi se duplica y el rizado también (0.51 A pico a pico). A 5 kHz, con el cruce en 250 Hz, la llegada es de 1.12 ms y el rizado, de 1.6 A.
 \item 20 kHz está dentro del máximo de 25 kHz del driver \cite{bts7960mod} (pág. 1).
 \end{itemize}
-La compensación es sensible al error de la curva. Si la tabla pide 1 $\mu$s de más (sobrecompensa), la llegada en el peor salto se acerca a los 2 ms; si pide 1 $\mu$s de menos, el integrador corrige la diferencia y la llegada queda en 1.1 ms. Por eso conviene que la tabla del firmware no sobrecompense, y verificar la curva en el banco con el driver y la fuente definitivos.
+Con la curva de compensación corrida $\pm 1\ \mu$s, la llegada en el peor salto queda en 0.62 y 0.85 ms: el integrador corrige la diferencia. Igualmente conviene verificar la curva en el banco con el driver y la fuente definitivos. Con el primer diseño (0.50 mH), la sobrecompensación de 1 $\mu$s llevaba la llegada a 1.95 ms; con las ganancias recalculadas el lazo es menos sensible a ese error.
 
 \subsection{Resultados}
 \label{sec:cc_resultados}
@@ -472,32 +473,34 @@ Se aplican escalones de plena escala, comandos chicos ($\pm 0.05$) y 20 comandos
 \begin{center}
 \begin{tabular}{lcc}\toprule
 Caso (roll, $I_{FS} = 5$ A salvo indicación) & Tiempo de llegada & Error final\\\midrule
-Rotor trabado, PWM conmutado & 0.66 ms & 0.054 A\\
-Rotor trabado, tensión promediada & 0.66 ms & 0.057 A\\
-Rotor libre & 0.62 ms & 0.059 A\\
-Rotor libre, $J_{eje} = 0.01$ kg$\cdot$m$^2$ (supuesta) & 0.66 ms & 0.048 A\\
-Ídem, con torque externo de $\pm 1.5$ N$\cdot$m & 0.66 ms & 0.048 A\\
-$I_{FS} = 10$ A & 0.73 ms & 0.107 A\\
-$I_{FS} = 10$ A, sin anti-windup & 1.49 ms & 0.428 A\\
-$R$ del motor 30\% mayor & 0.27 ms & 0.035 A\\
-$L$ 30\% menor / mayor & 0.37 / 1.07 ms & 0.047 / 0.087 A\\
-Driver ideal y $R$ del circuito (diseño) & 0.27 ms & 0.032 A\\
-Curva del driver sin compensar & 1.95 ms & 0.266 A\\
-Compensación con la curva $+1$ / $-1\ \mu$s & 1.95 / 1.09 ms & 0.088 / 0.041 A\\
-Muestra sin desfasar & 0.61 ms & 0.055 A\\
-$f_c = 500$ Hz & 0.60 ms & 0.154 A\\\bottomrule
+Rotor trabado, PWM conmutado & 0.43 ms & 0.034 A\\
+Rotor trabado, tensión promediada & 0.44 ms & 0.035 A\\
+Rotor libre & 0.44 ms & 0.059 A\\
+Rotor libre, $J_{eje} = 0.01$ kg$\cdot$m$^2$ (supuesta) & 0.43 ms & 0.035 A\\
+Ídem, con torque externo de $\pm 1.5$ N$\cdot$m & 0.44 ms & 0.037 A\\
+$I_{FS} = 10$ A & 0.81 ms & 0.045 A\\
+$I_{FS} = 10$ A, sin anti-windup & 1.95 ms & 2.154 A\\
+$R$ 30\% mayor & 0.45 ms & 0.110 A\\
+$L$ 30\% menor / mayor & 0.59 / 0.55 ms & 0.122 / 0.129 A\\
+$L = 0.8$ / 1.3 mH (rango medido) & 0.37 / 0.59 ms & 0.073 / 0.164 A\\
+$L = 0.50$ mH (medidor LCR) & 1.35 ms & 0.174 A\\
+Driver ideal & 0.43 ms & 0.034 A\\
+Curva del driver sin compensar & 1.95 ms & 0.274 A\\
+Compensación con la curva $+1$ / $-1\ \mu$s & 0.62 / 0.85 ms & 0.083 / 0.074 A\\
+Muestra sin desfasar & 0.44 ms & 0.043 A\\
+$f_c = 500$ Hz & 0.79 ms & 0.038 A\\\bottomrule
 \end{tabular}
 \end{center}
-Salvo indicación, el modelo incluye la curva medida del driver y su compensación (Subsección~\ref{sec:cc_driver}), con la resistencia del motor en la planta. En los casos con $R$ y $L$ alteradas se cambia solo la planta: el controlador conserva las ganancias nominales. La llegada es más lenta que con el driver ideal porque el cero del PI se calculó con la resistencia del circuito (0.869 $\Omega$) y no cancela exactamente el polo de la planta con 0.66 $\Omega$; por eso, con $R$ un 30\% mayor (0.86 $\Omega$), la cancelación se recupera y la llegada vuelve a 0.27 ms. Salvo sin anti-windup, sin compensar el driver o con la compensación excedida en 1 $\mu$s, en todos los casos la corriente llega antes de 1.1 ms, algo más de la mitad del tiempo disponible.
+Salvo indicación, el modelo usa $R$ y $L$ del ensayo en banco e incluye la curva medida del driver y su compensación (Subsección~\ref{sec:cc_driver}). En los casos con $R$ y $L$ alteradas se cambia solo la planta: el controlador conserva las ganancias nominales. Salvo sin anti-windup, sin compensar el driver o con la inductancia de 0.50 mH del medidor LCR, en todos los casos la corriente llega antes de 0.9 ms, menos de la mitad del tiempo disponible; en el rango de inductancia medido en banco, antes de 0.6 ms.
 
 \textbf{Límite físico.} El salto más exigente no puede ser más rápido que la respuesta a tensión máxima. Para pasar de $-I_m$ a $+I_m$ con el rotor trabado,
 \begin{equation}
-t_{min} = \tau_e \ln\frac{I_{max} + I_m}{I_{max} - I_m},\qquad I_{max} = \frac{V_{max}}{R} = 23.8\ \text{A},
+t_{min} = \tau_e \ln\frac{I_{max} + I_m}{I_{max} - I_m},\qquad I_{max} = \frac{V_{max}}{R} = 22.6\ \text{A},
 \label{eq:cc_tmin}
 \end{equation}
-que da 0.21 ms para $I_m = 4.31$ A y 0.44 ms para 8.63 A. El requisito de 2 ms es, entonces, alcanzable con este motor y esta alimentación.
+que da 0.39 ms para $I_m = 4.31$ A y 0.82 ms para 8.63 A. El requisito de 2 ms es, entonces, alcanzable con este motor y esta alimentación.
 
-\textbf{Lectura de la Figura~\ref{fig:cc_escalones}.} El panel superior muestra que la corriente sigue a la referencia en los escalones grandes, chicos y al azar. En el central, la tensión pedida satura a 20.7 V solo en los saltos grandes, y en régimen se mantiene en unos 2.9 V ($4.31\ \text{A} \times 0.66\ \Omega$; la compensación agrega después el pulso que pierde el driver). En el inferior se ve que el torque electromagnético sigue a la corriente sin otro retardo.
+\textbf{Lectura de la Figura~\ref{fig:cc_escalones}.} El panel superior muestra que la corriente sigue a la referencia en los escalones grandes, chicos y al azar. En el central, la tensión pedida satura a 20.7 V solo en los saltos grandes, y en régimen se mantiene en unos 4 V ($4.31\ \text{A} \times 0.916\ \Omega$; la compensación agrega después el pulso que pierde el driver). En el inferior se ve que el torque electromagnético sigue a la corriente sin otro retardo.
 
 \begin{figure}[H]
 \centering
@@ -528,7 +531,7 @@ que da 0.21 ms para $I_m = 4.31$ A y 0.44 ms para 8.63 A. El requisito de 2 ms e
 \begin{itemize}
 \item \textbf{Equivalencia.} Con $T_L = 0$ y $J_L = 0$, la copia con las entradas nuevas da la misma corriente y la misma velocidad que sin ellas: la diferencia es nula.
 \item \textbf{Torque externo.} Con $I^* = 0$, $T_{eje} = -1$ N$\cdot$m y $J_{eje} = 0.01$ kg$\cdot$m$^2$, la velocidad del motor a los 0.1 s es 109.95 rad/s. El cálculo a mano sin rozamiento viscoso, $(1/N - \tau_c)\,t/(J + J_L)$, da 110.40 rad/s.
-\item \textbf{Contraste.} El script independiente, con un integrador y una prueba distintos, da resultados concordantes: con $I_{FS} = 10$ A, 0.50 ms, frente a 0.46 ms de Simulink con el driver ideal (el script no incluye la curva del driver).
+\item \textbf{Contraste.} El script independiente, con un integrador y una prueba distintos, da resultados concordantes: con comandos al azar y rotor trabado, 0.45 ms, frente a 0.43 ms de Simulink con el driver ideal (el script no incluye la curva del driver).
 \end{itemize}
 
 \subsection{Ensayo en banco con comandos cada 2 ms}
@@ -580,7 +583,7 @@ Los resultados indican que, para transitorios de milisegundos, la inductancia es
 
 \textbf{Ruido del sensor.} Con el driver habilitado y comando nulo, la corriente medida tuvo 0.026 A rms y un cero corrido 0.01 A. Las muestras alternan entre 0 y una cuenta del conversor de 10 bits del Pro Micro (0.049 A), de modo que ese valor está limitado por la resolución y no representa el ruido propio del ACS712. Con el PWM conmutando y 1.2 a 2.9 A, en la parte estable de los escalones, el ruido fue de 0.019 a 0.068 A rms, con una media de 0.042 A. El valor supuesto en el modelo, 0.05 A, queda del lado conservador; el definitivo debe medirse con el conversor del RP2350.
 
-\textbf{Consecuencia para el controlador.} Con las ganancias de diseño, calculadas para 0.50 mH, y la planta con $R = 0.88\ \Omega$ y $L = 0.98$ mH (primer ensayo con el eje trabado), la simulación del lazo cerrado sobre la misma secuencia de comandos llega en 1.6 ms en el peor salto: cumple los 2 ms, pero sin margen, porque con una inductancia casi doble el cruce real baja a la mitad. Recalcular el PI con los valores medidos ($K_p = \omega_c L \approx 5.9$ V/A y $K_i = \omega_c R \approx 5800$ V/(A$\cdot$s)) y verificar su robustez en el rango de 0.8 a 1.3 mH queda como paso siguiente; hasta entonces, los parámetros de la Sección~\ref{sec:motor775} y el diseño de este capítulo no se modificaron.
+\textbf{Consecuencia para el controlador.} Con las ganancias del primer diseño, calculadas para 0.869 $\Omega$ y 0.50 mH, y la planta con $R = 0.88\ \Omega$ y $L = 0.98$ mH (primer ensayo con el eje trabado), la simulación del lazo cerrado sobre la misma secuencia de comandos llegaba en 1.6 ms en el peor salto: cumplía los 2 ms, pero sin margen, porque con una inductancia casi doble el cruce real bajaba a la mitad. Por eso el PI se recalculó con los valores medidos (Subsección~\ref{sec:cc_pi}): $K_p = 5.88$ V/A y $K_i = 5755$ V/(A$\cdot$s), con los que la llegada es de 0.43 ms y de 0.37 a 0.59 ms en el rango de inductancia medido (Subsección~\ref{sec:cc_resultados}). Los parámetros del motor de la Sección~\ref{sec:motor775} no se modificaron: $R$ y $L$ del ensayo en banco se usan solo para el lazo de corriente.
 
 \subsection{Corriente y fuerza en la mano}
 \label{sec:cc_fuerza}
@@ -590,12 +593,11 @@ Que la corriente llegue a tiempo asegura el torque electromagnético, no la fuer
 \label{sec:cc_pasos}
 El modelo no incluye la regeneración hacia la fuente, la variación de temperatura durante el ensayo, ni el juego y el rendimiento de la reductora. El comportamiento del BTS7960 con pulsos cortos está representado por la curva medida con el eje trabado (Subsección~\ref{sec:cc_driver}), que puede variar con la corriente, la temperatura y el módulo.
 \begin{enumerate}
-\item Recalcular el PI con la resistencia y la inductancia medidas en banco (Subsección~\ref{sec:cc_banco}) y verificar su robustez entre 0.8 y 1.3 mH.
 \item Medir el ruido del ACS712 con el conversor del RP2350 y el divisor, y reemplazar el valor supuesto (con el Pro Micro: 0.026 A sin conmutar, limitado por la resolución, y 0.042 A con PWM).
 \item Explicar la diferencia de resistencia entre el barrido del driver (0.61 a 0.76 $\Omega$) y los escalones (0.85 a 0.94 $\Omega$), y el comportamiento del driver con corriente chica o inversa (vacío).
 \item Definir la protección de la alimentación ante regeneración, el corte por sobrecorriente por hardware y el limitador $I^2t$.
 \item Implementar el algoritmo en el firmware: PWM centrado de 20 kHz, tabla de compensación del driver, muestra sincronizada y desfasada, PI con recálculo y una prueba en C++ que compare su salida con la de MATLAB.
-\item Repetir la curva del driver con el módulo y la fuente definitivos, y ajustar la tabla de compensación sin sobrecompensar.
+\item Repetir la curva del driver con el módulo y la fuente definitivos, y ajustar la tabla de compensación.
 \item Ensayar el lazo cerrado en banco, con rotor trabado y con el eje libre y movido a mano, y comparar con la simulación (en lazo abierto ya se hizo, Subsección~\ref{sec:cc_banco}).
 \item Con la reductora, caracterizar ambos ejes (inercia, rozamiento, relación y rendimiento), cargar $J_{eje}$ en el modelo y ajustar $I_{FS}$.
 \item Repetir el cálculo para pitch con sus parámetros medidos.

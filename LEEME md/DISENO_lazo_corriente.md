@@ -25,7 +25,7 @@ Los numeros marcados (*) son hipotesis o salen del motor solo: se recalculan con
 1. **Bandera `YOKE_CURRENT_CONTROL`** en `mis_defines.h`, por defecto 0. Con 0, el firmware no cambia: mismo PWM de 490 Hz y mismo `MotorDriver`.
 2. **Nucleo 1 dedicado.** El nucleo 0 conserva `loop()`, USB, LCD y efectos. Hoy el nucleo 1 no se usa. Motivo: las secciones sin interrupciones del nucleo 0 no retrasan el lazo.
 3. **PWM de fase correcta, 20 kHz:** `clkdiv` 1, `TOP` 3749; periodo 2*(TOP+1) = 7500 ciclos a 150 MHz (RP2350, secc. 12.5). Slices 3 (GP6/7, roll) y 4 (GP8/9, pitch), arrancados juntos con `pwm_set_mask_enabled` (reemplaza **todo** el registro: incluir el slice auxiliar y los ya activos). A y B se escriben en una sola operacion (`pwm_set_both_levels`). Esquema signo-magnitud, como hoy. Nivel maximo `floor(3750*220/255)` = 3235.
-   **Compensacion del driver (P8):** el nivel no sale directo de `v*/Vbus`. Se calcula el pulso efectivo buscado `t_ef = |v*|*Ts/Vbus` y se pide el `t_on` de la inversa de la curva medida (tabla de 9 puntos de `driver_bts7960.m`, interpolacion lineal; 0 -> 0 y apenas sobre 0 -> 5,62 us). Sin compensar, a 20 kHz las corrientes chicas no se alcanzan (simulado: 0,25 A con 0,27 A de error; compensado 0,015 A). La tabla no debe sobrecompensar: con +1 us la llegada se acerca a 2 ms, con -1 us el integrador corrige (tesis cap. 13).
+   **Compensacion del driver (P8):** el nivel no sale directo de `v*/Vbus`. Se calcula el pulso efectivo buscado `t_ef = |v*|*Ts/Vbus` y se pide el `t_on` de la inversa de la curva medida (tabla de 9 puntos de `driver_bts7960.m`, interpolacion lineal; 0 -> 0 y apenas sobre 0 -> 5,62 us). Sin compensar, a 20 kHz las corrientes chicas no se alcanzan (simulado: 0,25 A con 0,27 A de error; compensado 0,027 A). Con las ganancias recalculadas, la tabla corrida +-1 us da llegadas de 0,62 y 0,85 ms: el integrador corrige (tesis cap. 13).
 4. **Muestreo.** Con polaridad normal, el contador en 0 es el centro del pulso (ahi se actualiza el nivel) y en `TOP` es el centro del tiempo apagado. Un slice auxiliar sin pin (8 a 11), en modo **libre** con TOP 7499 y contador inicial 2985 = 7500-(3750+765), genera `PWM_IRQ_WRAP_1` (habilitada desde el nucleo 1) **5,1 us despues de TOP**. Con P8, a 5,1 us se suma la demora media del driver. El ISR convierte roll y pitch seguidos (2 us cada uno): quedan centrados en 6,1 us, el desfase que compensa el RC del divisor. Los 5 V se leen una vez cada 64 periodos, despues de escribir los niveles.
 5. **Tiempos.** Quedan unos 20 us hasta la actualizacion del nivel. Presupuesto del ISR: 12 us en el peor caso (2 conversiones = 4 us; 3 = 6 us), **a medir**. Cada espera del ADC esta acotada (600 ciclos; `adc_read` del SDK espera sin limite): si vence, `Falla`. El atraso se mide con el contador auxiliar: menor a 150 al entrar y a 2985 al salir. Los ISR perdidos enteros se detectan con el temporizador de 1 us. El retardo real es de 0,4 periodos, menor que el supuesto en la tesis:
 
@@ -55,15 +55,15 @@ nivel = round(|vs|/24*3750) ; signo elige la rama, la otra en 0  // valido desde
 | Constante | Roll | Pitch | Origen |
 |---|---|---|---|
 | `I_FS` | 5 A (*) | 4 A (*) | tesis 13.3 |
-| Kp | 3,14 V/A (*) | igual (*) | L*wc, fc = 1 kHz |
-| Ki | 5458 V/(A s) (*) | igual (*) | R*wc |
+| Kp | 5,88 V/A | igual (*) | L*wc, fc = 1 kHz; L = 0,936 mH del ensayo en banco (tesis cap. 13) |
+| Ki | 5755 V/(A s) | igual (*) | R*wc; R = 0,916 ohm del ensayo en banco |
 | I2t: Icont / tau | 1,8 A / 30 s (*) | igual (*) | Ensayo 6 / hipotesis |
 | Corte por sobrecorriente | 8 A (*) | 7 A (*) | hipotesis |
 
 - **`cod5`:** ultima lectura valida (4,5 a 5,5 V) filtrada. Una lectura invalida no se usa, solo cuenta para su falla.
 - **Sin** prealimentacion `R*Iref` ni `Ke*w` (no mejoraron en simulacion).
 - **I2t:** estado `q += (i^2 - q)*Ts/tau`. Si `q` supera `0,9*Icont^2`, `I_perm` baja en recta hasta `Icont` al llegar a `Icont^2`. Con tau = 30 s, desde frio y 4,31 A, empieza a limitar a 5,1 s y llega a 1,8 A cerca de 5,7 s (3,45 A: 8,4 y 9,5 s). Limita, no corta. `q` arranca en 0 solo tras un encendido; tras cualquier otro reset arranca en `0,9*Icont^2`, porque el motor puede estar caliente.
-- **Zona de pulsos cortos:** no se compensa en la primera version. Se decide con P8.
+- **Zona de pulsos cortos:** se compensa con la tabla del paso 3 (P8, decidido 2026-11-29).
 
 ## 3. Estados
 
