@@ -45,7 +45,7 @@ def_ = struct( ...
     'vbus',       [], ...          % V de la fuente medida con multimetro (obligatoria con cv.a1 = 'bornes')
     'a1',         'bornes', ...    % que mide A1: 'bornes' (un borne del motor) o 'fuente' (B+)
     'a1_lado',    -1, ...          % signo de los comandos que manejan el borne de A1 (-1: LPWM)
-    'tau_a1',     4.6e3*0.1e-6, ...% s: filtro de A1 (27k||5,6k con 0,1 uF), como en Capturar_Escalon
+    'tau_a1',     [], ...          % s: filtro de A1 ([] = 27k||5,6k con 0,1 uF en el Pro Micro; 27k||3,9k con 0,1 uF en la Pico 2)
     'segmentos',  5, ...           % capturas de hasta 70 comandos
     'pausa',      2, ...           % s entre segmentos (enfria y frena el rotor)
     'I_FS',       [], ...          % A del comando 1 ([] = el de Parametros_Control: 5 ROLL, 4 PITCH)
@@ -63,6 +63,9 @@ assert(any(strcmpi(cv.condicion, {'trabado','vacio'})), 'cv.condicion: ''trabado
 assert(cv.fpwm >= 5000 && cv.fpwm <= 25000 && mod(cv.fpwm,1000) == 0, 'cv.fpwm: 5000 a 25000, multiplo de 1000.');
 es_pi_ = strcmpi(cv.modo, 'pi');
 es_pico_ = strcmpi(cv.placa, 'pico2');
+if isempty(cv.tau_a1)
+    if es_pico_, cv.tau_a1 = (27e3*3.9e3/(27e3+3.9e3))*0.1e-6; else, cv.tau_a1 = 4.6e3*0.1e-6; end
+end
 assert(~es_pi_ || cv.fpwm == 20000, 'El modo pi es solo a 20 kHz.');
 
 % Modelo (R, I_FS, cmd_max) del eje elegido
