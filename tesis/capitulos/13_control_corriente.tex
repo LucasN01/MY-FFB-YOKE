@@ -7,7 +7,7 @@ El torque de un motor de corriente continua de imán permanente es proporcional 
 
 Esta sección desarrolla el diseño de ese lazo de corriente: la conversión del comando en amperes, el cálculo del controlador según el apunte de la cátedra de Electrónica de Potencia \cite{oros2010}, su paso a tiempo discreto y su verificación en MATLAB y Simulink con el motor caracterizado en la Sección~\ref{sec:motor775}. El requisito principal es temporal: el lazo de efectos entrega un comando nuevo cada 2 ms, y la corriente debe alcanzar cada valor antes de que llegue el siguiente.
 
-\textbf{Estado.} El diseño está calculado y simulado, pero no implementado en el firmware ni ensayado. El firmware actual aplica el comando directamente como ciclo de trabajo a 490 Hz. Los resultados de esta sección son, por lo tanto, de simulación, y se señalan como supuestos los valores que no provienen de una medición. Las corrientes máximas de cada eje son una propuesta a validar con la reductora.
+\textbf{Estado.} El diseño está calculado y simulado, pero no implementado en el firmware ni ensayado. Del hardware, se midió en banco el pulso que entrega el driver (Subsección~\ref{sec:cc_driver}). El firmware actual aplica el comando directamente como ciclo de trabajo a 490 Hz. Los resultados de esta sección son, por lo tanto, de simulación, y se señalan como supuestos los valores que no provienen de una medición. Las corrientes máximas de cada eje son una propuesta a validar con la reductora.
 
 \subsection{Origen de la información}
 \label{sec:cc_fuentes}
@@ -27,6 +27,7 @@ Funciones de MATLAB & \cite{mathworks_control}\\
 Parámetros del motor & Mediciones propias (Subsección~\ref{sec:motor775_parametros})\\
 Bloque \emph{Motor DC} de Simulink & \code{MotorModeloFFB.slx} (Subsección~\ref{sec:motor775_simulink})\\
 Frecuencia máxima del driver & Hoja de datos del BTS7960 \cite{bts7960} y guía del módulo \cite{bts7960mod}, pág. 1: 25 kHz\\
+Pulso efectivo del driver & Ensayo propio (Subsección~\ref{sec:cc_driver})\\
 Sensor de corriente y conversores & Hojas de datos del ACS712 \cite{acs712}, RP2350 \cite{rp2350} y ADS1115 \cite{ads1115}\\
 Comando, período y límites & Código del firmware: \code{include/mis_defines.h}, \code{include/SimEffects.h} y \code{include/MotorDriver.h}\\\bottomrule
 \end{tabular}
@@ -73,7 +74,7 @@ Se parte de la Ecuación~\eqref{eq:motor775_electrica}. La constante mecánica e
 G(s) = \frac{I(s)}{V(s)} = \frac{1/R}{1 + s\,\tau_e},\qquad \tau_e = \frac{L}{R} = \frac{0.50\ \text{mH}}{0.869\ \Omega} = 0.576\ \text{ms}.
 \label{eq:cc_planta}
 \end{equation}
-Se usa la resistencia del circuito con el driver, porque es la que ve el controlador.
+Se usa la resistencia del circuito con el driver, porque es la que ve el controlador. Esa resistencia se ajustó con la tensión $d\,V_{B+}$ y, por lo tanto, incluye la pérdida de tensión del BTS7960. Cuando la simulación representa esa pérdida con la curva medida del driver (Subsección~\ref{sec:cc_driver}), la planta usa la resistencia del motor, 0.66 $\Omega$, y el controlador conserva las ganancias de diseño.
 
 \subsubsection{Frecuencia de PWM}
 El rizado de corriente del PWM unipolar es máximo con ciclo de trabajo 0.5 (ec. 7.51 del apunte):
@@ -81,7 +82,7 @@ El rizado de corriente del PWM unipolar es máximo con ciclo de trabajo 0.5 (ec.
 \Delta I_{pp,\max} = \frac{V_d}{4\,L\,f_s} = \frac{24}{4\cdot 0.50\times10^{-3}\cdot 20\times10^{3}} = 0.60\ \text{A}.
 \label{eq:cc_rizado}
 \end{equation}
-Se adopta $f_s = 20$ kHz, dentro del máximo de 25 kHz del BTS7960. Con los 490 Hz actuales, el período (2.04 ms) es 3.5 veces $\tau_e$ y más largo que el propio período del lazo de efectos: la corriente casi alcanza su valor final en cada pulso, y no es posible regularla.
+Se adopta $f_s = 20$ kHz, dentro del máximo de 25 kHz del BTS7960, con una compensación del pulso que entrega el driver. La elección se fundamenta en la Subsección~\ref{sec:cc_driver}, a partir del comportamiento medido del BTS7960. Con los 490 Hz actuales, el período (2.04 ms) es 3.5 veces $\tau_e$ y más largo que el propio período del lazo de efectos: la corriente casi alcanza su valor final en cada pulso, y no es posible regularla.
 
 \subsubsection{Cálculo de las ganancias}
 El controlador es $C(s) = K_p + K_i/s$. Según las ec. 7.68 y 7.71 del apunte, el cero se ubica sobre el polo eléctrico y la ganancia fija la frecuencia de cruce $\omega_c$. Si la salida del controlador se expresa en volts y el ciclo de trabajo se obtiene dividiendo por la tensión de alimentación, $k_{PWM} = 1$ y
@@ -309,8 +310,10 @@ El modelo \code{Control_Corriente_FFB.slx} (carpeta \code{modelizacion motor 775
 \begin{itemize}
 \item \emph{1 sobre Vbus}: de volts a ciclo de trabajo. Compensa la ganancia del convertidor, y por eso $k_{PWM} = 1$.
 \item \emph{Signo} y \emph{Abs}: separan el sentido, que elige la rama del puente que conmuta, y el módulo. Es el manejo unipolar (\cite{oros2010}, secc. 7.8.3), igual al de \code{MotorDriver.h}.
-\item \emph{Pulso perdido}: resta un tiempo por período en que el driver no conduce. Vale cero hasta medirlo.
+\item \emph{Pulso perdido}: resta un tiempo fijo por período, adicional a la curva medida. Vale cero; se usa para estudiar la sensibilidad.
 \item \emph{D 0..1}: limita el ciclo de trabajo.
+\item \emph{Compensacion} y \emph{con comp}: parte del controlador. Convierte el ciclo efectivo buscado en el pulso que hay que pedir, con la inversa de la curva medida del driver (Subsección~\ref{sec:cc_driver}). Se anula con \code{usar_comp = 0}.
+\item \emph{Driver medido} y \emph{con driver}: parte de la planta. Convierte el pulso pedido en el que efectivamente llega al motor, según la misma curva. Se anula con \code{usar_driver = 0} (driver ideal).
 \item \emph{Portadora} y \emph{Comparador}: triangular de 20 kHz; mientras el ciclo de trabajo la supera, hay pulso. Está desfasada 6.1 $\mu$s por el filtro del sensor (Subsección~\ref{sec:cc_medicion}).
 \item \emph{a double}, \emph{conmutado} y \emph{Elegir}: seleccionan PWM conmutado o tensión promediada, que es el modelo lineal del apunte (secc. 7.9.1).
 \item \emph{Prod} y \emph{Vbus}: devuelven el signo y llevan el resultado a $\pm 24$ V.
@@ -319,7 +322,7 @@ El modelo \code{Control_Corriente_FFB.slx} (carpeta \code{modelizacion motor 775
 \begin{figure}[H]
 \centering
 \includegraphics[width=0.85\textwidth]{figuras/control_corriente/simulink_pwm.png}
-\caption{Subsistema \emph{BTS7960 PWM}: modulación unipolar centrada o tensión promediada.}
+\caption{Subsistema \emph{BTS7960 PWM}: compensación, curva medida del driver y modulación unipolar centrada o tensión promediada.}
 \label{fig:cc_sim_pwm}
 \end{figure}
 
@@ -366,12 +369,15 @@ Archivo & Función\\\midrule
 \code{Estabilidad_Control.m} & Márgenes, Nyquist, lugar de raíces, robustez y comprobación del margen de ganancia en Simulink\\
 \code{Figuras_Control.m} & Valida el procedimiento con el ejemplo del apunte y genera las figuras de respuesta y los diagramas\\
 \code{Control_Corriente_775.m} & Simulación independiente, sin Simulink, para contrastar resultados\\
-\code{Crear_Modelo_Control.m} & Genera el modelo copiando el bloque \emph{Motor DC}\\\bottomrule
+\code{Crear_Modelo_Control.m} & Genera el modelo copiando el bloque \emph{Motor DC}\\
+\code{driver_bts7960.m} & Curva medida del driver: pulso pedido y pulso efectivo\\
+\code{Frecuencia_PWM.m} & Compara 5, 10 y 20 kHz con el driver ideal, la curva medida y la compensación (Subsección~\ref{sec:cc_driver})\\\bottomrule
 \end{tabular}
 \end{center}
 Se usan MATLAB R2021a, Simulink y Control System Toolbox (\code{tf}, \code{c2d}, \code{pid}, \code{margin}, \code{stepinfo}, \code{rlocus} y \code{freqresp}) \cite{mathworks_control}. El cálculo central es:
 \begin{verbatim}
-fc  = 1000;  wc = 2*pi*fc;     % cruce: fs/20
+fc  = min(1000, fs/20);        % cruce: fs/20 (1 kHz a 20 kHz)
+wc  = 2*pi*fc;
 tau_e = L/R;                   % polo que cancela el cero del PI (ec. 7.68)
 Ki  = wc*R;                    % ec. 7.71, con kPWM = 1
 Kp  = tau_e*Ki;
@@ -381,14 +387,82 @@ Lz  = pid(Kp,Ki,0,0,Ts) * c2d(tf(1,[L R]),Ts,'zoh') / tf('z',Ts);
 
 El procedimiento de trabajo es:
 \begin{enumerate}
-\item Correr \code{Parametros_Control}. Para el otro eje, definir antes \code{eje = 'PITCH'}.
+\item Correr \code{Parametros_Control}. Para el otro eje, definir antes \code{eje = 'PITCH'}; para otra frecuencia de PWM, \code{fs_pwm} (en Hz).
 \item Abrir y simular \code{Control_Corriente_FFB}.
-\item Modificar en el espacio de trabajo la variable a estudiar y volver a simular: \code{Kp}, \code{Ki}, \code{I_FS}, \code{cmd_ws} (comando), \code{eje_trabado}, \code{usar_conmutado}, \code{t_perdido}, \code{ruido_A}, \code{J_eje} o \code{tl_ws} (torque externo en el eje de salida).
+\item Modificar en el espacio de trabajo la variable a estudiar y volver a simular: \code{Kp}, \code{Ki}, \code{I_FS}, \code{cmd_ws} (comando), \code{eje_trabado}, \code{usar_conmutado}, \code{usar_driver}, \code{usar_comp}, \code{t_perdido}, \code{ruido_A}, \code{J_eje} o \code{tl_ws} (torque externo en el eje de salida).
 \item Correr \code{Verificar_Control} para evaluar el conjunto de casos.
 \end{enumerate}
 Cuando cambie un parámetro medido del motor, basta con actualizar \code{Parametros_Motor_FFB.m} y repetir los pasos 1 y 4.
 
 \textbf{Paso de integración.} El paso máximo es $T_s/50$, con tolerancia relativa $10^{-6}$. Con $T_s/10$ y $10^{-4}$ aparecieron oscilaciones de hasta 0.4 A que desaparecen al reducir el paso: se trata de un error numérico, no del control, atribuido a que el método de paso variable omite conmutaciones.
+
+\subsection{Driver BTS7960 y elección de la frecuencia de PWM}
+\label{sec:cc_driver}
+\textbf{Motivación.} El primer ensayo en banco aplicó, en lazo abierto y a 20 kHz, comandos de vuelo con ciclos de trabajo de 2 a 9\% (pulsos de 1 a 4.5 $\mu$s). El motor no recibió tensión. Con el PWM de 490 Hz de \code{analogWrite} sí giraba, y al subir la frecuencia con el mismo ciclo de trabajo giraba cada vez más lento. Eso indica que el driver pierde, en cada pulso, un tiempo que no depende de la frecuencia.
+
+\textbf{Ensayo.} Con el programa \code{probar_motor.ino} (Arduino Pro Micro, PWM rápido del Timer1) y el eje del motor trabado, se aplicaron pulsos de ancho fijo $t_{on}$ de 4 a 25 $\mu$s a 5, 10 y 20 kHz. Cada punto duró 0.4 s, con 1.5 s de pausa, y se omitieron los que habrían superado 8.5 A. La corriente se midió con el ACS712 y la tensión media en bornes $\bar v$, con un divisor de 27 k$\Omega$ y 5.6 k$\Omega$ y un capacitor de 0.1 $\mu$F sobre la entrada analógica. El pulso efectivo es
+\begin{equation}
+t_{ef} = \frac{\bar v}{V_{B+}\, f_s},
+\label{eq:cc_tef}
+\end{equation}
+con $V_{B+} = 24$ V. Los datos quedan en \code{registros/driver_bts7960_trabado_20261129.csv}.
+
+\begin{center}
+\begin{tabular}{lcccccccc}\toprule
+$t_{on}$ [$\mu$s] & 4 & 6 & 8 & 10 & 12 & 15 & 20 & 25\\\midrule
+$t_{ef}$ a 5 kHz [$\mu$s] & 0.0 & 0.45 & 2.77 & 6.32 & 9.20 & 12.86 & 17.91 & 22.96\\
+$t_{ef}$ a 10 kHz [$\mu$s] & 0.0 & 0.43 & 2.70 & 6.16 & 9.05 & 12.72 & 17.60 & 22.60\\
+$t_{ef}$ a 20 kHz [$\mu$s] & 0.0 & 0.41 & 2.64 & 5.96 & 8.74 & 12.44 & -- & --\\\bottomrule
+\end{tabular}
+\end{center}
+A 20 kHz no se aplicaron 20 y 25 $\mu$s, que habrían dado más de 8.5 A.
+
+\textbf{Lectura de la Figura~\ref{fig:cc_driver_curva}.} Los puntos de las tres frecuencias se superponen: el pulso efectivo depende solo del ancho del pulso pedido. Por debajo de unos 5.6 $\mu$s el driver no conduce; entre 6 y 12 $\mu$s pierde de 5.6 a 3 $\mu$s; en los pulsos largos la pérdida se estabiliza en unos 2.3 $\mu$s. La guía del módulo indica que el integrado incluye ajuste de la velocidad de conmutación y generación de tiempo muerto \cite{bts7960mod} (pág. 1); ambos acortan el pulso en un tiempo que no depende de la frecuencia, lo que concuerda con lo medido, pero los valores se obtuvieron por ensayo. El cociente $\bar v / i$ dio entre 0.61 y 0.76 $\Omega$, en concordancia con la resistencia del motor medida (0.66 $\Omega$, Sección~\ref{sec:motor775}): la corriente y la tensión medidas son coherentes entre sí. Con el eje suelto (unos 0.3 A) la pérdida de los pulsos largos fue menor; el modelo usa la curva con el eje trabado, que corresponde a las corrientes de trabajo.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.75\textwidth]{figuras/control_corriente/driver_curva.png}
+\caption{Pulso efectivo del BTS7960 en función del pulso pedido, con el eje trabado, a 5, 10 y 20 kHz, y curva usada en el modelo (\code{driver_bts7960.m}).}
+\label{fig:cc_driver_curva}
+\end{figure}
+
+\textbf{Consecuencia a 20 kHz.} El período es de 50 $\mu$s, de modo que los 5.6 $\mu$s sin conducción equivalen a un ciclo de trabajo del 11\%, y los 2.3 $\mu$s de los pulsos largos, a 1.1 V de los 24 V. Sin corregir, las corrientes chicas no se alcanzan: a rotor trabado, un pulso de 8 $\mu$s (16\%), que con un driver ideal daría 5.8 A, dio 1.74 A.
+
+\textbf{Compensación.} El controlador calcula el pulso efectivo que necesita, $t_{ef} = |v^*|\,T_s / V_{B+}$, y pide al driver el pulso $t_{on}$ que, según la curva medida, lo entrega (interpolación lineal de la inversa de la curva, de nueve puntos). En el modelo es el bloque \emph{Compensacion} (Figura~\ref{fig:cc_sim_pwm}), y en el firmware será una tabla del mismo tamaño. La parte de la pérdida que la tabla no represente la corrige el integrador del PI.
+
+\textbf{Comparación de frecuencias.} Bajar la frecuencia alarga los pulsos y reduce el peso de la pérdida, pero obliga a bajar el cruce del lazo, que sigue la regla $f_c = f_s/20$ (\cite{oros2010}, secc. 7.9.1), y aumenta el rizado (Ecuación~\ref{eq:cc_rizado}). Con \code{Frecuencia_PWM.m} se simuló el lazo de roll con rotor trabado, PWM conmutado y el comando de prueba de la Subsección~\ref{sec:cc_resultados}, a 5, 10 y 20 kHz, con el driver ideal, con la curva medida y con la compensación. La tabla también incluye la compensación con la curva corrida $\pm 1\ \mu$s, para representar un driver que pierda más o menos que el medido.
+
+\begin{center}\small\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lccccc}\toprule
+Caso & Llegada peor & Llegada media & Error final & Error, 0.25 A & Rizado p-p\\\midrule
+20 kHz, driver ideal (diseño) & 0.27 ms & 0.23 ms & 0.032 A & 0.019 A & 0.40 A\\
+20 kHz, curva medida, sin compensar & 1.95 ms & 0.96 ms & 0.266 A & 0.266 A & 0.80 A\\
+20 kHz, curva medida, compensada & 0.66 ms & 0.42 ms & 0.054 A & 0.015 A & 0.39 A\\
+20 kHz, compensada, curva $+1\ \mu$s & 1.95 ms & 0.89 ms & 0.088 A & 0.053 A & 0.49 A\\
+20 kHz, compensada, curva $-1\ \mu$s & 1.09 ms & 0.36 ms & 0.041 A & 0.024 A & 0.37 A\\
+10 kHz, curva medida, sin compensar & 1.90 ms & 1.05 ms & 0.270 A & 0.270 A & 1.05 A\\
+10 kHz, curva medida, compensada & 1.36 ms & 0.98 ms & 0.165 A & 0.042 A & 1.21 A\\
+5 kHz, curva medida, sin compensar & 1.80 ms & 1.64 ms & 1.060 A & 0.253 A & 2.67 A\\
+5 kHz, curva medida, compensada & 1.80 ms & 1.62 ms & 1.315 A & 0.259 A & 2.52 A\\\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Lectura de la Figura~\ref{fig:cc_frecuencia}.} A 20 kHz y con escalones de $\pm 0.25$ A, sin compensar la corriente no sale de cero mientras el integrador no acumula el pulso perdido, y cuando lo logra el comando ya cambió. Compensada, la corriente coincide con la del driver ideal.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{figuras/control_corriente/frecuencia_pwm.png}
+\caption{Escalones de $\pm 0.25$ A a 20 kHz con el driver ideal, con la curva medida sin compensar y con la compensación: corriente media por período de PWM.}
+\label{fig:cc_frecuencia}
+\end{figure}
+
+\textbf{Elección.} Se adopta $f_s = 20$ kHz con compensación, por las siguientes razones:
+\begin{itemize}
+\item Con la compensación, la corriente llega en 0.66 ms en el peor salto, la tercera parte de los 2 ms disponibles, y sigue 0.25 A con 0.015 A de error. Es el único caso con la curva medida que cumple el requisito con holgura.
+\item Bajar la frecuencia no mejora el resultado: el cruce baja a 500 Hz (10 kHz) o a 250 Hz (5 kHz), la llegada se acerca a los 2 ms y el rizado crece hasta 1.2 y 2.5 A pico a pico.
+\item 20 kHz está dentro del máximo de 25 kHz del driver \cite{bts7960mod} (pág. 1).
+\end{itemize}
+La compensación es sensible al error de la curva. Si la tabla pide 1 $\mu$s de más (sobrecompensa), la llegada en el peor salto se acerca a los 2 ms; si pide 1 $\mu$s de menos, el integrador corrige la diferencia y la llegada queda en 1.1 ms. Por eso conviene que la tabla del firmware no sobrecompense, y verificar la curva en el banco con el driver y la fuente definitivos.
 
 \subsection{Resultados}
 \label{sec:cc_resultados}
@@ -397,21 +471,23 @@ Se aplican escalones de plena escala, comandos chicos ($\pm 0.05$) y 20 comandos
 \begin{center}
 \begin{tabular}{lcc}\toprule
 Caso (roll, $I_{FS} = 5$ A salvo indicación) & Tiempo de llegada & Error final\\\midrule
-Rotor trabado, PWM conmutado & 0.27 ms & 0.032 A\\
-Rotor trabado, tensión promediada & 0.39 ms & 0.036 A\\
-Rotor libre & 0.27 ms & 0.060 A\\
-Rotor libre, $J_{eje} = 0.01$ kg$\cdot$m$^2$ (supuesta) & 0.27 ms & 0.035 A\\
-Ídem, con torque externo de $\pm 1.5$ N$\cdot$m & 0.27 ms & 0.036 A\\
-$I_{FS} = 10$ A & 0.46 ms & 0.043 A\\
-$I_{FS} = 10$ A, sin anti-windup & 1.33 ms & 0.347 A\\
-$R$ del motor 30\% mayor & 0.62 ms & 0.064 A\\
-$L$ 30\% menor / mayor & 0.59 / 0.85 ms & 0.077 / 0.068 A\\
-Driver que pierde 1.5 $\mu$s por pulso (supuesto) & 0.92 ms & 0.049 A\\
-Muestra sin desfasar & 0.28 ms & 0.061 A\\
-$f_c = 500$ Hz & 0.77 ms & 0.036 A\\\bottomrule
+Rotor trabado, PWM conmutado & 0.66 ms & 0.054 A\\
+Rotor trabado, tensión promediada & 0.66 ms & 0.057 A\\
+Rotor libre & 0.62 ms & 0.059 A\\
+Rotor libre, $J_{eje} = 0.01$ kg$\cdot$m$^2$ (supuesta) & 0.66 ms & 0.048 A\\
+Ídem, con torque externo de $\pm 1.5$ N$\cdot$m & 0.66 ms & 0.048 A\\
+$I_{FS} = 10$ A & 0.73 ms & 0.107 A\\
+$I_{FS} = 10$ A, sin anti-windup & 1.49 ms & 0.428 A\\
+$R$ del motor 30\% mayor & 0.27 ms & 0.035 A\\
+$L$ 30\% menor / mayor & 0.37 / 1.07 ms & 0.047 / 0.087 A\\
+Driver ideal y $R$ del circuito (diseño) & 0.27 ms & 0.032 A\\
+Curva del driver sin compensar & 1.95 ms & 0.266 A\\
+Compensación con la curva $+1$ / $-1\ \mu$s & 1.95 / 1.09 ms & 0.088 / 0.041 A\\
+Muestra sin desfasar & 0.61 ms & 0.055 A\\
+$f_c = 500$ Hz & 0.60 ms & 0.154 A\\\bottomrule
 \end{tabular}
 \end{center}
-Salvo sin anti-windup, en todos los casos la corriente llega antes de 1 ms, la mitad del tiempo disponible. En los casos con $R$ y $L$ alteradas se cambia solo la planta: el controlador conserva las ganancias nominales.
+Salvo indicación, el modelo incluye la curva medida del driver y su compensación (Subsección~\ref{sec:cc_driver}), con la resistencia del motor en la planta. En los casos con $R$ y $L$ alteradas se cambia solo la planta: el controlador conserva las ganancias nominales. La llegada es más lenta que con el driver ideal porque el cero del PI se calculó con la resistencia del circuito (0.869 $\Omega$) y no cancela exactamente el polo de la planta con 0.66 $\Omega$; por eso, con $R$ un 30\% mayor (0.86 $\Omega$), la cancelación se recupera y la llegada vuelve a 0.27 ms. Salvo sin anti-windup, sin compensar el driver o con la compensación excedida en 1 $\mu$s, en todos los casos la corriente llega antes de 1.1 ms, algo más de la mitad del tiempo disponible.
 
 \textbf{Límite físico.} El salto más exigente no puede ser más rápido que la respuesta a tensión máxima. Para pasar de $-I_m$ a $+I_m$ con el rotor trabado,
 \begin{equation}
@@ -420,7 +496,7 @@ t_{min} = \tau_e \ln\frac{I_{max} + I_m}{I_{max} - I_m},\qquad I_{max} = \frac{V
 \end{equation}
 que da 0.21 ms para $I_m = 4.31$ A y 0.44 ms para 8.63 A. El requisito de 2 ms es, entonces, alcanzable con este motor y esta alimentación.
 
-\textbf{Lectura de la Figura~\ref{fig:cc_escalones}.} El panel superior muestra que la corriente sigue a la referencia en los escalones grandes, chicos y al azar. En el central, la tensión pedida satura a 20.7 V solo en los saltos grandes, y en régimen se mantiene en unos 4 V. En el inferior se ve que el torque electromagnético sigue a la corriente sin otro retardo.
+\textbf{Lectura de la Figura~\ref{fig:cc_escalones}.} El panel superior muestra que la corriente sigue a la referencia en los escalones grandes, chicos y al azar. En el central, la tensión pedida satura a 20.7 V solo en los saltos grandes, y en régimen se mantiene en unos 2.9 V ($4.31\ \text{A} \times 0.66\ \Omega$; la compensación agrega después el pulso que pierde el driver). En el inferior se ve que el torque electromagnético sigue a la corriente sin otro retardo.
 
 \begin{figure}[H]
 \centering
@@ -451,7 +527,7 @@ que da 0.21 ms para $I_m = 4.31$ A y 0.44 ms para 8.63 A. El requisito de 2 ms e
 \begin{itemize}
 \item \textbf{Equivalencia.} Con $T_L = 0$ y $J_L = 0$, la copia con las entradas nuevas da la misma corriente y la misma velocidad que sin ellas: la diferencia es nula.
 \item \textbf{Torque externo.} Con $I^* = 0$, $T_{eje} = -1$ N$\cdot$m y $J_{eje} = 0.01$ kg$\cdot$m$^2$, la velocidad del motor a los 0.1 s es 109.95 rad/s. El cálculo a mano sin rozamiento viscoso, $(1/N - \tau_c)\,t/(J + J_L)$, da 110.40 rad/s.
-\item \textbf{Contraste.} El script independiente, con un integrador y una prueba distintos, da resultados concordantes: con $I_{FS} = 10$ A, 0.50 ms, frente a 0.46 ms de Simulink.
+\item \textbf{Contraste.} El script independiente, con un integrador y una prueba distintos, da resultados concordantes: con $I_{FS} = 10$ A, 0.50 ms, frente a 0.46 ms de Simulink con el driver ideal (el script no incluye la curva del driver).
 \end{itemize}
 
 \subsection{Corriente y fuerza en la mano}
@@ -460,11 +536,12 @@ Que la corriente llegue a tiempo asegura el torque electromagnético, no la fuer
 
 \subsection{Limitaciones y próximos pasos}
 \label{sec:cc_pasos}
-El modelo no incluye la regeneración hacia la fuente, la caída real del BTS7960 ni su comportamiento con pulsos muy cortos, la variación de temperatura durante el ensayo, ni el juego y el rendimiento de la reductora.
+El modelo no incluye la regeneración hacia la fuente, la variación de temperatura durante el ensayo, ni el juego y el rendimiento de la reductora. El comportamiento del BTS7960 con pulsos cortos está representado por la curva medida con el eje trabado (Subsección~\ref{sec:cc_driver}), que puede variar con la corriente, la temperatura y el módulo.
 \begin{enumerate}
 \item Medir el ruido del ACS712 con el divisor y sin corriente, y reemplazar el valor supuesto.
 \item Definir la protección de la alimentación ante regeneración, el corte por sobrecorriente por hardware y el limitador $I^2t$.
-\item Implementar el algoritmo en el firmware: PWM centrado de 20 kHz, muestra sincronizada y desfasada, PI con recálculo y una prueba en C++ que compare su salida con la de MATLAB.
+\item Implementar el algoritmo en el firmware: PWM centrado de 20 kHz, tabla de compensación del driver, muestra sincronizada y desfasada, PI con recálculo y una prueba en C++ que compare su salida con la de MATLAB.
+\item Repetir la curva del driver con el módulo y la fuente definitivos, y ajustar la tabla de compensación sin sobrecompensar.
 \item Ensayar con rotor trabado y 1 a 2 A, y comparar la corriente medida con la simulada. Luego, con el eje libre y movido a mano.
 \item Con la reductora, caracterizar ambos ejes (inercia, rozamiento, relación y rendimiento), cargar $J_{eje}$ en el modelo y ajustar $I_{FS}$.
 \item Repetir el cálculo para pitch con sus parámetros medidos.
