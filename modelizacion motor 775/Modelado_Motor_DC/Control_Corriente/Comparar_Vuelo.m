@@ -65,6 +65,9 @@ for s_cv = segs_cv
     if isempty(res_cv), res_cv = r_cv; else, res_cv(end+1) = r_cv; end %#ok<SAGROW>
 end
 usar_banco = 1;
+if signo_i < 0
+    fprintf('\nAVISO: el ACS712 mide con el signo opuesto al del comando: se invirtio la corriente medida.\n');
+end
 
 %% Resumen
 fprintf('\n%s (%s, %s, I_FS %.1f A, R usada para el ciclo %.3f ohm)\n', archivo_vuelo, cap_cv.eje, ...

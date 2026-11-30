@@ -161,7 +161,9 @@ for s_ = 1:cv.segmentos
     q2_ = abs(D_) > 0.01;
     txt_ = '';
     if any(q2_)
-        txt_ = sprintf('I medida / esperada = %.2f', sum(iend_(q2_).*sign(D_(q2_))) / sum(abs(D_(q2_))*vb_/cv.R_mapeo));
+        rI_ = sum(iend_(q2_).*sign(D_(q2_))) / sum(abs(D_(q2_))*vb_/cv.R_mapeo);
+        txt_ = sprintf('I medida / esperada = %.2f', abs(rI_));
+        if rI_ < 0, txt_ = [txt_ ' (el ACS712 mide con el signo opuesto; Comparar_Vuelo lo invierte)']; end
         ok_ = q2_ & ~isnan(v_bornes_(1:nc_));
         if any(ok_)
             txt_ = sprintf('%s, bornes / (D*Vbus) = %.2f', txt_, sum(abs(v_bornes_(ok_))) / sum(abs(D_(ok_))*vb_));
@@ -187,7 +189,7 @@ archivo_vuelo = fullfile(carpeta_, sprintf('vuelo_%s_%s_%s.mat', eje, cap.condic
 save(archivo_vuelo, 'cap');
 fprintf('Guardado %s\nSiguiente paso: Comparar_Vuelo\n', archivo_vuelo);
 clear sp_ l_ s_ u_ ocr_ Dobj_ q_ i_ v_ cab_ apc_ sg_ origen_ carpeta_ Vbus0_ TOP_ OCR_MAX_ N_CMD_ POR_CMD_ Imax_ ...
-    kV_ a1_ p_ vf_med_ vf_fin_ vf_ini_ va1_ vb_ v_bornes_ ok_ lista_ l2_ nc_ D_ iend_ q2_ n4_ txt_ dt_ o_max_
+    kV_ a1_ p_ vf_med_ vf_fin_ vf_ini_ va1_ vb_ v_bornes_ ok_ lista_ l2_ nc_ D_ iend_ q2_ n4_ txt_ dt_ o_max_ rI_
 
 function r = ternario_(c, a, b)
 if c, r = a; else, r = b; end
