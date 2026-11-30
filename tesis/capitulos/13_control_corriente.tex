@@ -66,6 +66,21 @@ Zona muerta por rozamiento del motor & 7.8\% & 9.8\%\\\bottomrule
 \end{center}
 En roll se reemplazó la relación prevista de 1:3.7 por 1:13.7. Con la primera, la corriente continua admisible daba solo 0.15 N$\cdot$m. Si el torque resulta excesivo, se reduce bajando $I_{FS}$ por software. El rozamiento y la inercia que se sienten al mover el mando, en cambio, no se reducen de ese modo. El motor de pitch todavía no se caracterizó y se calcula con los parámetros del de roll.
 
+\subsection{Función del PI y límites de la corriente}
+\label{sec:cc_limites}
+El controlador tiene dos tareas. La primera es llevar la corriente al valor pedido lo antes posible, dentro de los 2 ms de cada comando, y mantenerla allí aunque cambien la resistencia con la temperatura, la fuerza contraelectromotriz con la velocidad del eje o la pérdida del driver. Para eso se usa un PI: la parte proporcional reacciona de inmediato al error, y la integral acumula el error que queda y lo anula en régimen \cite{oros2010} (secc. 7.9.4). La segunda tarea es que, en ese camino, la corriente nunca supere los valores máximos admitidos. Un PI que llega rápido tiende a pasarse de la referencia, y un pico de corriente es un pico de fuerza en la mano del piloto y de esfuerzo en el motor, el driver y la fuente.
+
+El PI, por sí solo, no garantiza un tope absoluto: su sobrepico depende de los márgenes de estabilidad y de cuánto se aparta el motor real del modelo. El límite resulta de cinco medidas, ordenadas desde la referencia hasta la protección final:
+\begin{enumerate}
+\item \textbf{Referencia acotada.} El comando se recorta a $|u| \leq 0.863$, de modo que $|I^*| \leq 0.863\,I_{FS}$ (4.31 A en roll), y el limitador $I^2t$ previsto baja ese tope cuando el motor acumula calor (Subsección~\ref{sec:cc_escala}). Es el límite en la referencia que recomienda el apunte \cite{oros2010} (secc. 7.9.6).
+\item \textbf{Tensión acotada.} La salida del PI se recorta a $\pm V_{max}$. La corriente no puede crecer más rápido que $V_{max}/L$, y el PI no puede pedir más tensión que la disponible (Figura~\ref{fig:cc_saturacion}).
+\item \textbf{Anti-windup.} Mientras la tensión está recortada, el recálculo impide que el integrador siga acumulando error. Sin él, al salir de la saturación la corriente se pasaría de la referencia: en la simulación de la Figura~\ref{fig:cc_aw}, 12.4 A con 8.63 A pedidos, frente a menos de 0.1 A de sobrepico con el recálculo (Subsección~\ref{sec:cc_aw}).
+\item \textbf{Ganancias con poco sobrepico.} La frecuencia de cruce de 1 kHz y un margen de fase de $63^\circ$, en el extremo superior del rango recomendado, se eligieron para que la respuesta sea rápida y casi sin sobrepico (Subsecciones~\ref{sec:cc_pi} y~\ref{sec:cc_estabilidad}).
+\item \textbf{Corte por sobrecorriente.} Es la protección final e independiente del PI: si la corriente medida supera un umbral, se deshabilita el driver en el mismo período. En el banco el umbral fue de 5.7 A con el eje trabado; en el firmware se propone 8 A en roll y 7 A en pitch (valores a confirmar), con un comparador por hardware como respaldo.
+\end{enumerate}
+
+En el banco, con el PI en la Pico 2 y el perfil de peor caso, el sobrepaso al subir fue de 0.18 A de mediana y 0.33 A como máximo, y la corriente más alta registrada fue de 4.47 A con 4.31 A pedidos, 1.2 A por debajo del corte (Figura~\ref{fig:cc_limites} y Subsección~\ref{sec:cc_banco_pi}).
+
 \subsection{Diseño del controlador PI}
 \label{sec:cc_pi}
 \subsubsection{Planta}
@@ -673,7 +688,7 @@ Llegada media con ese criterio & 0.60 ms & 1.30 ms\\
 Ídem, con mediana de 3 muestras & --- & 100\%, 0.55 ms\\\bottomrule
 \end{tabular}
 \end{center}
-Con la Pico 2 no hubo ningún período fuera de término, aunque la salida estuvo saturada en el 8.5\% de los períodos, y sobró al menos 21 $\mu$s de los 50 disponibles. El error en régimen fue el mismo que con el Pro Micro. En cambio, la medida resultó más ruidosa (0.095 A rms), con picos aislados de 0.2 a 0.3 A; el criterio de llegada, que exige quedar dentro de $\pm 0.15$ A hasta el final del comando, los cuenta como fallas aunque la corriente ya llegó. Con una mediana de tres muestras, que elimina esos picos sin retrasar la respuesta media, el 100\% de los saltos llega dentro de los 2 ms, con 0.55 ms de media, cerca de los 0.42 ms del modelo. El origen del ruido no se verificó: es probable que la muestra, tomada en la mitad de pulsos de pocos microsegundos, quede cerca de los flancos de conmutación, o que influya el camino de masa. El diseño del firmware prevé muestrear en el centro del tiempo apagado, lejos de los flancos, lo que queda por probar en el banco.
+Con la Pico 2 no hubo ningún período fuera de término, aunque la salida estuvo saturada en el 8.5\% de los períodos, y sobró al menos 21 $\mu$s de los 50 disponibles. El error en régimen fue el mismo que con el Pro Micro. En cambio, la medida resultó más ruidosa (0.095 A rms), con picos aislados de 0.2 a 0.3 A; el criterio de llegada, que exige quedar dentro de $\pm 0.15$ A hasta el final del comando, los cuenta como fallas aunque la corriente ya llegó. Con una mediana de tres muestras, que elimina esos picos sin retrasar la respuesta media, el 100\% de los saltos llega dentro de los 2 ms, con 0.55 ms de media, cerca de los 0.42 ms del modelo. El ruido es de la medida y no del controlador. Con la corriente pedida en cero y el driver sin conmutar, el desvío fue el mismo (0.088 A rms) que con corriente estable sobre 0.5 A. Además, entre dos muestras consecutivas (0.1 ms) la lectura saltó hasta 1.74 A, cuando la corriente real puede variar a lo sumo $V_{max}\,\Delta t/L = 6.06\cdot 10^{-4}/0.936\times10^{-3} = 0.65$ A en ese tiempo. El ruido es gaussiano y no se correlaciona entre muestras, de modo que se reduce promediando, como se muestra más abajo.
 
 \textbf{Lectura de la Figura~\ref{fig:cc_banco_pi_pico2}.} La corriente medida con el PI en la Pico 2 sigue a la pedida y, filtrada con la mediana, se superpone con la del modelo. Los puntos sueltos que se apartan son el ruido de la medida, no de la corriente: el modelo y la medida filtrada coinciden en cada escalón.
 
@@ -684,7 +699,48 @@ Con la Pico 2 no hubo ningún período fuera de término, aunque la salida estuv
 \label{fig:cc_banco_pi_pico2}
 \end{figure}
 
-\textbf{Conclusión.} El lazo diseñado, ejecutado con la corriente real del motor y el driver BTS7960, cumple el requisito: la corriente llega dentro de los 2 ms y se mantiene a unos 0.03 A de la referencia, y el modelo con PI reproduce la medida con 0.08 a 0.15 A de diferencia. En el Pro Micro el cálculo queda al límite del tiempo disponible cuando la salida satura; en la Pico 2, la placa del yoke, sobra más del 40\% del período y no hay retardos adicionales. La limitación que queda es el ruido de la medida con el conversor de la Pico 2.
+\textbf{Medición promediada.} Para reducir el ruido sin agregar trabajo al cálculo, el conversor pasó a funcionar en forma continua. Convierte por turno GP26 (corriente), GP27 (tensión en bornes en el banco; corriente de pitch en el firmware), GP28 (los 5 V del sensor) y GP29 (VSYS/3), una muestra cada 2.083 $\mu$s, y un canal DMA guarda las muestras en un búfer circular sin intervención del procesador \cite{rp2350} (secc. 12.4). Son 24 muestras por período de 50 $\mu$s, seis de cada canal. En cada interrupción, el PI usa la media de las seis muestras de corriente del último período. Promediar un período entero tiene dos ventajas. La media de un período es la corriente media, sin el rizado del PWM ni dependencia del instante exacto de muestreo. Y, con ruido independiente entre muestras, el desvío baja en $\sqrt{6} = 2.4$ veces. Además, el pin GP23 se puso en 1, lo que lleva el regulador de la Pico 2 a modo PWM; según su hoja de datos, eso reduce el rizado de la alimentación del conversor \cite{pico2} (secc. 5.3 y 5.4).
+
+El costo es un retardo adicional de medio período: la media representa la corriente 25 $\mu$s antes de la interrupción. En el banco, que lee en la mitad del pulso y aplica el nivel en el período siguiente, el margen de fase nominal baja de $61^\circ$ a $52^\circ$ y el margen de ganancia, de 10.1 a 7.9 dB. En el firmware diseñado, que lee 20 $\mu$s antes de actualizar el nivel, el margen queda en $62.6^\circ$ y 11.1 dB, igual al que suponía el cálculo de esta sección (\code{Estabilidad_Control.m}). Promediar dos períodos bajaría el margen a $54^\circ$ y se descartó. El mismo peor caso se repitió con una muestra y con la media del período:
+
+\begin{center}
+\begin{tabular}{lcc}\toprule
+Peor caso, Pico 2 & Una muestra & Media del período\\\midrule
+Ruido con $I^* = 0$ & 0.080 A rms & 0.038 A rms\\
+Ruido con corriente constante & 0.081 A rms & 0.032 A rms\\
+Saltos dentro de 2 ms (banda de $\pm 0.15$ A) & 87\% & 100\%\\
+Llegada media / peor & 1.25 ms / más de 2 ms & 0.79 ms / 1.40 ms\\
+Error medio en régimen & $-0.002$ A & $+0.016$ A\\
+Sobrepaso al subir (mediana / máximo) & 0.18 / 0.32 A & 0.18 / 0.33 A\\
+Sobrepaso al bajar (mediana / máximo) & 0.28 / 0.64 A & 0.53 / 0.85 A\\
+Diferencia medida $-$ modelo & 0.13 a 0.16 A rms & 0.13 a 0.14 A rms\\
+Holgura mínima del cálculo & 41 $\mu$s & 43 $\mu$s\\\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Lectura de la Figura~\ref{fig:cc_promedio}.} Los dos paneles superiores muestran el mismo tramo del perfil con cada modo. Con una muestra, los puntos se dispersan alrededor de la referencia aun con la corriente estable. Con la media del período, se alinean sobre la curva del modelo. El histograma inferior muestra la medida con $I^* = 0$: la distribución se angosta de 0.080 a 0.038 A rms. La reducción es la que predice $\sqrt{6}$ (0.033 A), lo que confirma que el ruido es independiente entre muestras. Con GP23 en 1, el ruido con una muestra bajó apenas de 0.084 a 0.080 A rms: casi todo proviene del sensor y su cableado, no del regulador de la placa.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{figuras/control_corriente/promedio_pico2.png}
+\caption{Pico 2 con una muestra por período y con la media del período (perfil de peor caso, 20 a 45 ms) y distribución de la corriente medida con $I^* = 0$.}
+\label{fig:cc_promedio}
+\end{figure}
+
+Con menos ruido, el criterio de llegada deja de contar como fallas los apartamientos de la medida: el 100\% de los saltos llega dentro de los 2 ms. El sobrepaso al subir no cambia. Al bajar sí aumenta (mediana de 0.28 a 0.53 A), por el margen de fase que el banco pierde con el retardo adicional. El modelo muestra la misma tendencia: sin ruido, la mediana pasa de 0.03 a 0.16 A. Como el firmware recupera ese margen, se espera que allí el sobrepaso sea como el de una muestra o menor, lo que queda por medir. La interrupción ya no espera al conversor y el cálculo completo dura unos 5 $\mu$s: sobran más de 40 de los 50 $\mu$s, espacio suficiente para el segundo eje.
+
+\textbf{Lectura de la Figura~\ref{fig:cc_limites}.} El salto a la corriente máxima ($I^* = 4.31$ A) con el mayor pico de la captura. La tensión queda saturada al comienzo y la corriente sube con la pendiente que permite la alimentación, igual que en el modelo. Al llegar, el anti-windup evita que se pase: el pico es de 4.47 A (0.16 A sobre la referencia) y luego la corriente se mantiene sobre ella. El corte del banco, a 5.7 A, queda 1.2 A por encima.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{figuras/control_corriente/limites_pi.png}
+\caption{Salto a la corriente máxima pedida con el PI en la Pico 2 (media del período): pico de corriente frente a la referencia máxima y al corte.}
+\label{fig:cc_limites}
+\end{figure}
+
+\textbf{Cero del sensor.} Antes, el cero se medía solo al comienzo de cada segmento. Con la medición continua, el programa lo corrige solo mientras el driver está deshabilitado desde hace más de 5 ms. En ese estado no circula corriente: la eléctrica se extingue con $\tau_e \approx 1$ ms, y el puente deshabilitado no conduce mientras la fuerza contraelectromotriz no supere la tensión de la fuente. La corrección usa un filtro de 0.1 s. Entre segmentos consecutivos, separados unos 3 s, el cero se corrió siempre en el mismo sentido, de $-0.015$ a $-0.048$ A, unos 0.12 A en cada corrida de cinco segmentos. El firmware aplicará la misma corrección cada vez que un eje quede sin fuerza. La deriva con el driver habilitado durante mucho tiempo queda por medir.
+
+\textbf{Conclusión.} El lazo diseñado, ejecutado con la corriente real del motor y el driver BTS7960, cumple el requisito: la corriente llega dentro de los 2 ms y se mantiene a unos 0.03 A de la referencia, y el modelo con PI reproduce la medida con 0.08 a 0.15 A de diferencia. En el Pro Micro el cálculo queda al límite del tiempo disponible cuando la salida satura; en la Pico 2, la placa del yoke, sobra más del 40\% del período y no hay retardos adicionales. El ruido de la medida con el conversor de la Pico 2 se redujo de 0.080 a 0.035 A rms con la media de cada período, y así el 100\% de los saltos llega dentro de los 2 ms, con 0.79 ms de media. La corriente máxima medida quedó 0.16 A por encima de la máxima pedida y lejos del corte. El costo del promedio en el banco es un sobrepaso mayor al bajar la corriente, que el firmware, con su instante de lectura, debería compensar.
 
 \subsection{Corriente y fuerza en la mano}
 \label{sec:cc_fuerza}
@@ -694,13 +750,14 @@ Que la corriente llegue a tiempo asegura el torque electromagnético, no la fuer
 \label{sec:cc_pasos}
 El modelo no incluye la regeneración hacia la fuente, la variación de temperatura durante el ensayo, ni el juego y el rendimiento de la reductora. El comportamiento del BTS7960 con pulsos cortos está representado por la curva medida con el eje trabado (Subsección~\ref{sec:cc_driver}), que puede variar con la corriente, la temperatura y el módulo.
 \begin{enumerate}
-\item Medir el ruido del ACS712 con el conversor del RP2350 sin conmutar y reemplazar el valor supuesto (con el Pro Micro: 0.026 A sin conmutar, limitado por la resolución, y 0.042 A con PWM; con la Pico 2 y el PI en marcha: 0.095 A).
+\item Reemplazar en el modelo el ruido supuesto por el medido con la Pico 2: 0.080 A rms con una muestra y 0.035 A con la media del período (\code{Parametros_Medicion.m} ya lo toma de cada captura).
 \item Explicar la diferencia de resistencia entre el barrido del driver (0.61 a 0.76 $\Omega$) y los escalones (0.85 a 0.94 $\Omega$), y el comportamiento del driver con corriente chica o inversa (vacío).
 \item Definir la protección de la alimentación ante regeneración, el corte por sobrecorriente por hardware y el limitador $I^2t$.
 \item Implementar el algoritmo en el firmware: PWM centrado de 20 kHz, tabla de compensación del driver, muestra sincronizada y desfasada, PI con recálculo y una prueba en C++ que compare su salida con la de MATLAB.
 \item Repetir la curva del driver con el módulo y la fuente definitivos, y ajustar la tabla de compensación.
 \item Ensayar el lazo en banco con el eje libre y movido a mano (Subsección~\ref{sec:cc_banco_pi}).
-\item En la Pico 2, muestrear la corriente en el centro del tiempo apagado, como prevé el diseño, y revisar el camino de masa para reducir el ruido de la medida (0.095 A rms).
+\item En el banco, leer la media del período 20 $\mu$s antes de actualizar el nivel, como prevé el firmware, y volver a medir el sobrepaso al bajar la corriente.
+\item Medir la deriva del cero del ACS712 con el driver habilitado durante un vuelo largo.
 \item Con la reductora, caracterizar ambos ejes (inercia, rozamiento, relación y rendimiento), cargar $J_{eje}$ en el modelo y ajustar $I_{FS}$.
 \item Repetir el cálculo para pitch con sus parámetros medidos.
 \end{enumerate}

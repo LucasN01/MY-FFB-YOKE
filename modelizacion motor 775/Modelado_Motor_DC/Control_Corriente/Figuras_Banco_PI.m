@@ -2,6 +2,8 @@
 %   compensacion.png      curva del driver con un ejemplo y efectivo logrado sin/con compensacion
 %   banco_pi_lista.png    PI en el Pro Micro, lista de corrientes (vuelo_ROLL_trabado_20261130_000436)
 %   banco_pi_exigente.png PI en el Pro Micro, perfil 'exigente' (vuelo_ROLL_trabado_20261130_000541)
+%   promedio_pico2.png    Pico 2: una muestra frente a la media del periodo (161221 / 161350)
+%   limites_pi.png        Pico 2: salto con mayor sobrepico frente a la I* maxima y el corte
 dir_fp = fileparts(mfilename('fullpath'));
 reg_fp = fullfile(dir_fp,'..','..','registros','capturas_vuelo');
 dirf_fp = fullfile(dir_fp,'..','..','..','tesis','figuras','control_corriente');
@@ -85,6 +87,67 @@ grid on; xlim([0 8]); ylim(yl); xlabel('Tiempo [ms]'); ylabel('Tension pedida po
 legend([hp_ hv_ hm_], {'salida saturada','tension pedida','techo \pm6,06 V'}, 'Location','southeast');
 print(gcf, fullfile(dirf_fp, 'saturacion.png'), '-dpng', '-r150');
 fprintf('llega al 95%% en %.2f ms\n', (tt_fp(find(ii_fp > 0.95*4.3, 1)) - 1e-3)*1e3);
+
+%% Medicion promediada en la Pico 2 (1/12/2026): una muestra (161221) frente a la media del periodo (161350)
+%  promedio_pico2.png: mismo perfil 'exigente', segmento 1, 20 a 45 ms, y distribucion del ruido con I* = 0
+cp_fp = {'vuelo_ROLL_trabado_20261130_161221.mat','una muestra por periodo'; 'vuelo_ROLL_trabado_20261130_161350.mat','media del periodo (6 muestras)'};
+figure('Position',[50 50 1000 720]); zr_fp = cell(1,2);
+for k_fp = 1:2
+    archivo_vuelo = fullfile(reg_fp, cp_fp{k_fp,1}); segmento = 1; usar_banco = 1;
+    evalc('Parametros_Medicion'); evalc('sim(mdl_fp)');
+    t_fp = imed_ws(:,1); im_fp = imed_ws(:,2); ipi_fp = media_per(I_real, t_fp, Ts);
+    ref_fp = interp1((0:numel(cmd_ws(:,2))-1)'*Ts_cmd, cmd_ws(:,2)*I_FS, t_fp, 'previous', 'extrap');
+    subplot(3,1,k_fp); hold on
+    stairs(t_fp*1e3, ref_fp, 'k:', 'LineWidth', 1);
+    plot(t_fp*1e3, im_fp, '.-', 'Color', az, 'MarkerSize', 6);
+    plot(t_fp*1e3, ipi_fp, '-', 'Color', gr, 'LineWidth', 1.2);
+    grid on; xlim([20 45]); ylabel('Corriente [A]'); title(['Pico 2, ' cp_fp{k_fp,2}]);
+    legend('I* pedida','medida','modelo con PI','Location','best');
+    % ruido con I* = 0: segunda mitad de cada comando en 0 precedido por otro en 0, en todos los segmentos
+    c_fp = load(archivo_vuelo); c_fp = c_fp.cap; z_fp = [];
+    for s_fp = 1:numel(c_fp.seg)
+        g_fp = c_fp.seg(s_fp); i_fp = g_fp.i(:); u_fp = g_fp.u(:);
+        for j_fp = 2:min(numel(u_fp), floor(numel(i_fp)/20))
+            if u_fp(j_fp) == 0 && u_fp(j_fp-1) == 0, w_fp = i_fp(20*(j_fp-1)+(11:20)); z_fp = [z_fp; w_fp - mean(w_fp)]; end %#ok<AGROW>
+        end
+    end
+    zr_fp{k_fp} = z_fp;
+end
+xlabel('Tiempo [ms]');
+subplot(3,1,3); hold on; be_fp = -0.4:0.02:0.4;
+histogram(zr_fp{1}, be_fp, 'Normalization', 'probability', 'FaceColor', ro, 'FaceAlpha', 0.5);
+histogram(zr_fp{2}, be_fp, 'Normalization', 'probability', 'FaceColor', az, 'FaceAlpha', 0.5);
+grid on; xlabel('Corriente medida con I* = 0, respecto de su media [A]'); ylabel('Fraccion de muestras');
+legend(sprintf('una muestra: %.3f A rms', std(zr_fp{1})), sprintf('media del periodo: %.3f A rms', std(zr_fp{2})), 'Location', 'northeast');
+print(gcf, fullfile(dirf_fp, 'promedio_pico2.png'), '-dpng', '-r150');
+
+%% Limites de la corriente: el salto a la I* maxima con el mayor pico de la captura promediada (161350)
+archivo_vuelo = fullfile(reg_fp, cp_fp{2,1}); c_fp = load(archivo_vuelo); c_fp = c_fp.cap; best_fp = [0 1 1];
+for s_fp = 1:numel(c_fp.seg)
+    u_fp = c_fp.seg(s_fp).u(:)*c_fp.I_FS; i_fp = c_fp.seg(s_fp).i(:);
+    for j_fp = 2:min(numel(u_fp), floor(numel(i_fp)/20))
+        if u_fp(j_fp) > abs(u_fp(j_fp-1)) + 0.3 && u_fp(j_fp) > 0.9*0.863*c_fp.I_FS
+            o_fp = max(i_fp(20*(j_fp-1)+(1:20))); if o_fp > best_fp(1), best_fp = [o_fp s_fp j_fp]; end
+        end
+    end
+end
+segmento = best_fp(2); usar_banco = 1; evalc('Parametros_Medicion'); evalc('sim(mdl_fp)');
+t_fp = imed_ws(:,1); im_fp = imed_ws(:,2); ipi_fp = media_per(I_real, t_fp, Ts);
+ref_fp = interp1((0:numel(cmd_ws(:,2))-1)'*Ts_cmd, cmd_ws(:,2)*I_FS, t_fp, 'previous', 'extrap');
+t0_fp = (best_fp(3)-1)*2;                                   % ms en que empieza el comando del salto
+figure('Position',[50 50 900 420]); hold on
+stairs(t_fp*1e3 - t0_fp, ref_fp, 'k:', 'LineWidth', 1.2);
+plot(t_fp*1e3 - t0_fp, im_fp, '.-', 'Color', az, 'MarkerSize', 8);
+plot(t_fp*1e3 - t0_fp, ipi_fp, '-', 'Color', gr, 'LineWidth', 1.2);
+yline(0.863*I_FS, '--', 'Color', [.5 .5 .5]); yline(c_fp.corte, '-', 'Color', ro, 'LineWidth', 1.2);
+text(2.1, 0.863*I_FS - 0.3, sprintf('I* maxima %.2f A', 0.863*I_FS), 'Color', [.4 .4 .4]);
+text(2.1, c_fp.corte + 0.15, sprintf('corte del banco %.1f A', c_fp.corte), 'Color', ro);
+grid on; xlim([-1 4]); ylim([min(0, min(ref_fp(t_fp*1e3 > t0_fp-1 & t_fp*1e3 < t0_fp+4))-0.3) c_fp.corte+0.6]);
+xlabel('Tiempo desde el salto [ms]'); ylabel('Corriente [A]');
+legend('I* pedida','medida, PI en la Pico 2 (media del periodo)','modelo con PI','Location','southeast');
+print(gcf, fullfile(dirf_fp, 'limites_pi.png'), '-dpng', '-r150');
+fprintf('salto a la I* maxima con mayor pico: segmento %d, comando %d, pico %.3f A\n', best_fp(2), best_fp(3), best_fp(1));
+clear cp_fp zr_fp c_fp z_fp s_fp g_fp i_fp u_fp j_fp w_fp be_fp best_fp o_fp t0_fp
 clear dir_fp reg_fp dirf_fp az ro gr ton_fp tef_fp t_obj t_ped tb sin_c tp con_c mdl_fp casos_fp k_fp t_fp im_fp ipi_fp ref_fp tt_fp tu_ iu_ ii_fp tv_ iv_ vv_fp sat_fp yl d_ ini_ fin_ hp_ hv_ hm_ q_ x1 x2
 
 function y = media_per(ts, t, Ts)
