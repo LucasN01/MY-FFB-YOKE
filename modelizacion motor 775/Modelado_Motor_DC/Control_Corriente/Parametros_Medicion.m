@@ -77,6 +77,25 @@ else
             % Pro Micro: ACS712 directo al ADC de 10 bits (la Pico 2 usa el sensor del modelo:
             % divisor 4,7k/6,8k con 2,2 nF y ADC de 12 bits)
             k_div = 1; tau_div = 1e-6; t_adc = tau_div; lsb_adc = 5/1023; ruido_A = 0.026;   % tau_div chico pero no nulo (con 1 ns el integrador se vuelve rigido)
+        else
+            % Pico 2: medicion promediada si la captura lo dice, y ruido medido en la propia
+            % captura (segunda mitad de cada comando en 0 precedido por otro en 0)
+            prom_adc = double(isfield(cap,'promedio') && cap.promedio == 1);
+            z_pm = [];
+            for q_pm = 1:numel(cap.seg)
+                g_pm = cap.seg(q_pm); uu_pm = g_pm.u(:); n_pm = min(numel(uu_pm), floor(numel(g_pm.i)/npc_pm));
+                for j_pm = 2:n_pm
+                    if uu_pm(j_pm) == 0 && uu_pm(j_pm-1) == 0
+                        w_pm = g_pm.i((j_pm-1)*npc_pm + (floor(npc_pm/2)+1:npc_pm)); z_pm = [z_pm; w_pm(:) - mean(w_pm)]; %#ok<AGROW>
+                    end
+                end
+            end
+            if numel(z_pm) > 50
+                m_pm = floor(npc_pm/2); r_pm = std(z_pm) * sqrt(m_pm/(m_pm-1));
+                ruido_A = r_pm * sqrt(1 + prom_adc*(n_prom-1));   % ruido_A es el de una muestra
+                if prom_adc, tx_pm = 'media del periodo'; else, tx_pm = 'una muestra'; end
+                fprintf('Ruido de la medicion en la captura: %.3f A rms (%s)\n', r_pm, tx_pm);
+            end
         end
     end
     fprintf('%s, segmento %d: %s, %s, Vbus %.2f V, I_FS %.1f A, PWM %.0f Hz\n', archivo_vuelo, segmento, ...
@@ -88,4 +107,4 @@ cmd_ws  = [t_cmd_pm, u_pm];                       % comando +-1 (define I* = u*I
 duty_ws = [t_cmd_pm, d_pm];                       % pulso pedido al BTS7960 (con signo)
 if hay_medicion, imed_ws = [t_pm, i_pm]; else, imed_ws = [0 0; t_cmd_pm(end)+Ts_cmd 0]; end   % sin medicion: 0 (NaN no se admite)
 t_fin_control = numel(u_pm) * Ts_cmd;
-clear dir_pm l_pm o_pm top_pm S_pm sg_pm u_pm d_pm t_pm i_pm t_cmd_pm npc_pm c_pm q_pm g_pm n_pm cero_pm
+clear tx_pm z_pm uu_pm j_pm w_pm m_pm r_pm dir_pm l_pm o_pm top_pm S_pm sg_pm u_pm d_pm t_pm i_pm t_cmd_pm npc_pm c_pm q_pm g_pm n_pm cero_pm

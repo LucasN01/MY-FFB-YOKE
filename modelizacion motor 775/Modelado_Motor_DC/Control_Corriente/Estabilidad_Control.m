@@ -25,6 +25,21 @@ fprintf('polos lazo cerrado (modulo): '); fprintf('%.4f ',abs(pole(T))); fprintf
 fprintf('ancho de banda -3 dB = %.0f Hz\n',bandwidth(T)/2/pi);
 fprintf('rampa de FCEM 10 V/s: error analitico %.4f A\n',10/Ki);
 
+%% Medicion promediada (ADC continuo, 1/12/2026): margenes segun el instante de medicion
+% d = tiempo desde la medicion (o el final de la ventana) hasta que rige el nivel siguiente.
+% Banco (captura_vuelo_pico2): 50 us. Firmware disenado (DISENO_lazo_corriente, decision 4): 20 us.
+% El promedio de un periodo equivale a 25 us mas de retardo (y una atenuacion despreciable).
+fprintf('\nMedicion promediada (PM grados / GM dB) para L = %.2f, 0,80, 1,30 y 0,50 mH:\n', L*1e3);
+cp = {'banco, una muestra',50e-6,0; 'banco, promedio 1 periodo',50e-6,1;
+      'firmware, una muestra',20e-6,0; 'firmware, promedio 1 periodo',20e-6,1; 'firmware, promedio 2 periodos',20e-6,2};
+for k=1:size(cp,1)
+    fprintf('%-30s', cp{k,1});
+    for l_ = [L 0.8e-3 1.3e-3 0.5e-3]
+        [gm_,pm_] = margin(lazo_med(Cd,Hs,R,l_,Ts,cp{k,2},cp{k,3})); fprintf('  %5.1f / %4.1f', pm_, 20*log10(gm_));
+    end
+    fprintf('\n');
+end
+
 %% Bode con margenes
 [m,fa] = bode(Lz,w); m=20*log10(m(:)); fa=fa(:); [gm,pm,wpc,wgc]=margin(Lz);
 figure('Position',[50 50 900 600]);
@@ -68,4 +83,13 @@ evalc('Parametros_Control');
 function informe(n,Lz,w)
     [gm,pm,wpc,wgc]=margin(Lz); sm=min(abs(1+squeeze(freqresp(Lz,w)))); e=isstable(feedback(Lz,1));
     fprintf('%-26s %7.1f %7.1f %7.0f %7.0f %6.2f %6.2f %8.1f  estable=%d\n',n,pm,20*log10(gm),wgc/2/pi,wpc/2/pi,sm,1/sm,pm*pi/180/wgc*1e6,e);
+end
+
+function Lz = lazo_med(Cd,Hs,R_,L_,Ts,d,W)
+% Lazo con la medicion a d segundos del nivel siguiente; W = periodos promediados (0 = una muestra)
+z = tf('z',Ts); s = tf('s'); G = Hs/(L_*s+R_);
+nd = floor(d/Ts); fr = d - nd*Ts;
+if W == 0, P = c2d(G*exp(-fr*s), Ts, 'zoh');
+else,      P = c2d(G/s*exp(-fr*s), Ts, 'zoh')*(1 - z^-W)/(W*Ts); end
+Lz = minreal(Cd*P*z^-nd, 1e-7);
 end

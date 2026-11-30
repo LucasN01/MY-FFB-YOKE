@@ -28,6 +28,11 @@
 % se limita a cv.vmax_pi (OCR efectivo; 101 = 6 V, ~6,6 A con el eje trabado) por seguridad.
 % El signo del ACS712 se detecta con un pulso corto en lazo abierto (cv.signo_acs = [] ) o
 % se fija con +1/-1: si estuviera mal, la realimentacion seria positiva y saltaria el corte.
+%
+% Pico 2 (1/12/2026): la corriente es la media de cada periodo de PWM (6 muestras del ADC
+% continuo, cv.promedio = 1) o una sola muestra (cv.promedio = 0, como antes); cv.smps = 1
+% pone el regulador de la Pico en PWM (menos ruido en el ADC). Cada segmento informa cuanto se
+% corrio el cero seguido con el driver apagado (seg.cero_deriva_A).
 
 if exist('limpiar_','var'), clear limpiar_; end   % cierra el puerto si la corrida anterior fallo
 if ~exist('cv','var') || ~isstruct(cv), cv = struct(); end
@@ -56,7 +61,9 @@ def_ = struct( ...
     'modo',       'abierto', ...   % 'abierto' (pulso fijo por comando) o 'pi' (lazo de corriente en el banco)
     'signo_acs',  [], ...          % modo pi: +1/-1, o [] para detectarlo con un pulso corto
     'vmax_pi',    101, ...         % modo pi: limite de la salida del PI en OCR efectivo (101 = 6 V a 24 V)
-    'placa',      'promicro');     % 'promicro' (captura_vuelo.ino) o 'pico2' (captura_vuelo_pico2.ino)
+    'placa',      'promicro', ...  % 'promicro' (captura_vuelo.ino) o 'pico2' (captura_vuelo_pico2.ino)
+    'promedio',   1, ...           % Pico 2: 1 = media del periodo de PWM, 0 = una muestra
+    'smps',       1);              % Pico 2: 1 = regulador en PWM (menos ruido), 0 = PFM
 for f_ = fieldnames(def_)', if ~isfield(cv, f_{1}), cv.(f_{1}) = def_.(f_{1}); end, end
 clear def_ f_
 assert(any(strcmpi(cv.condicion, {'trabado','vacio'})), 'cv.condicion: ''trabado'' o ''vacio''.');
@@ -93,6 +100,11 @@ limpiar_ = onCleanup(@() delete(sp_));
 pause(2); flush(sp_);                         % el Pro Micro se reinicia al abrir el puerto
 writeline(sp_, sprintf('f %d', cv.fpwm)); l_ = strtrim(readline(sp_)); disp(l_);
 if ~startsWith(l_, '# f_pwm='), error('El sketch no acepto la frecuencia (cargar la version nueva de captura_vuelo.ino): %s', l_); end
+if es_pico_
+    writeline(sp_, sprintf('a %d', cv.promedio)); l_ = strtrim(readline(sp_)); disp(l_);
+    if ~startsWith(l_, '# medicion'), error('El sketch no acepto el modo de medicion (cargar la version nueva de captura_vuelo_pico2.ino): %s', l_); end
+    writeline(sp_, sprintf('s %d', cv.smps)); l_ = strtrim(readline(sp_)); disp(l_);
+end
 if cv.calibrar_cero
     writeline(sp_, 'z'); l_ = strtrim(readline(sp_)); disp(l_);
     if contains(l_, 'ERROR'), error('Cero del ACS712: %s', l_); end
@@ -157,6 +169,7 @@ cap = struct('fecha', datestr(now,'yyyymmdd_HHMMSS'), 'eje', eje, 'condicion', l
     'I_FS', cv.I_FS, 'R_mapeo', cv.R_mapeo, 'Vbus_previa', Vbus0_, ...
     'top', TOP_, 'dt', 2/cv.fpwm, 'Ts_cmd', 2e-3, 'corte', cv.corte, 'a1', lower(cv.a1), ...
     'a1_lado', cv.a1_lado, 'kV', kV_, 'tau_a1', cv.tau_a1, 'modo', lower(cv.modo), 'placa', lower(cv.placa), 'seg', struct([]));
+if es_pico_, cap.promedio = cv.promedio; cap.smps = cv.smps; end
 if es_pi_
     cap.Kp = Kp; cap.Ki = Ki; cap.signo_acs = cv.signo_acs; cap.vmax_V = cv.vmax_pi / kocr_;
     cap.ganancias = [kpQ_ kiQ_ awQ_ cv.vmax_pi];
@@ -210,6 +223,15 @@ for s_ = 1:cv.segmentos
     sg_ = struct('u', u_, 'ocr', ocr_, 'duty', ocr_ / TOP_, 'duty_obj', Dobj_, 'origen', origen_, ...
         't', (0:numel(i_)-1)' * dt_, 'i', i_, 'vbus_med', vb_, 'v_bornes', v_bornes_, 'a1_V', va1_, ...
         'escala', v_('escala'), 'disparo', v_('disparo'), 'saturadas', v_('saturadas'), 'completa', v_('completa'));
+    if es_pico_
+        nn0_ = @(x) ternario_(isempty(x), NaN, x);
+        sg_.cero_deriva_A = nn0_(v_('cero_deriva_A')); sg_.n_prom = nn0_(v_('n_prom'));
+        sg_.avance = [nn0_(v_('avance_min')) nn0_(v_('avance_max'))];
+        if ~isnan(sg_.cero_deriva_A)
+            fprintf('Segmento %d: cero %+.3f A respecto del anterior; %d muestras por medicion; ADC %d-%d muestras por periodo\n', ...
+                s_, sg_.cero_deriva_A, sg_.n_prom, sg_.avance(1), sg_.avance(2));
+        end
+    end
     if es_pi_
         sg_.v_bornes(:) = NaN; sg_.a1_V(:) = NaN; sg_.tarde = v_('tarde'); sg_.holgura_us = v_('holgura_us');
         nn_ = @(x) ternario_(isempty(x), NaN, x);     % sketches anteriores no informan estos campos

@@ -15,7 +15,7 @@ Fundamento: tesis, capitulo 13 (`tesis/capitulos/13_control_corriente.tex`) y su
 | P4 | Resistencia a masa (pull-down, hasta 8,2k por la errata E9 del RP2350) en R_EN/L_EN y en los 4 PWM: con la Pico en reset el puente queda deshabilitado | usuario |
 | P5 | Protecciones por hardware definidas: sobretension del bus (TVS o chopper), capacitor de bus, fusible y, recomendado, comparador de sobrecorriente que corte EN | usuario decide |
 | P6 | Posicion por simulador, AS5600 o encoders. Los potenciometros usan GP26/27 y **no** pueden convivir con el lazo | - |
-| P7 | Ruido del ACS712 medido sin corriente con el divisor (criterio: menor a 0,10 A eficaces) | usuario + Claude |
+| P7 | Ruido del ACS712 medido sin corriente con el divisor (criterio: menor a 0,10 A eficaces). Pico 2, una muestra: 0,083-0,089 A (2026-11-30). Falta medirlo con la media del periodo (decision 4) | usuario + Claude |
 | P8 | Ensayo de pulsos cortos del BTS7960 a 20 kHz: ciclo minimo que produce tension y tiempo perdido por pulso, y demora media de conmutacion (corre el centro electrico del pulso). **Hecho en parte (2026-11-29, eje trabado, 5/10/20 kHz):** el pulso efectivo depende solo del ancho pedido; < 5,6 us no conduce, los pulsos largos pierden ~2,3 us (`registros/driver_bts7960_trabado_20261129.csv`, `Control_Corriente/driver_bts7960.m`, tesis cap. 13, "Driver BTS7960 y eleccion de la frecuencia de PWM"). Falta la demora media de conmutacion con osciloscopio y repetirlo con el modulo y la fuente definitivos | usuario + Claude |
 
 Los numeros marcados (*) son hipotesis o salen del motor solo: se recalculan con P1 y P2.
@@ -26,14 +26,25 @@ Los numeros marcados (*) son hipotesis o salen del motor solo: se recalculan con
 2. **Nucleo 1 dedicado.** El nucleo 0 conserva `loop()`, USB, LCD y efectos. Hoy el nucleo 1 no se usa. Motivo: las secciones sin interrupciones del nucleo 0 no retrasan el lazo.
 3. **PWM de fase correcta, 20 kHz:** `clkdiv` 1, `TOP` 3749; periodo 2*(TOP+1) = 7500 ciclos a 150 MHz (RP2350, secc. 12.5). Slices 3 (GP6/7, roll) y 4 (GP8/9, pitch), arrancados juntos con `pwm_set_mask_enabled` (reemplaza **todo** el registro: incluir el slice auxiliar y los ya activos). A y B se escriben en una sola operacion (`pwm_set_both_levels`). Esquema signo-magnitud, como hoy. Nivel maximo `floor(3750*220/255)` = 3235.
    **Compensacion del driver (P8):** el nivel no sale directo de `v*/Vbus`. Se calcula el pulso efectivo buscado `t_ef = |v*|*Ts/Vbus` y se pide el `t_on` de la inversa de la curva medida (tabla de 9 puntos de `driver_bts7960.m`, interpolacion lineal; 0 -> 0 y apenas sobre 0 -> 5,62 us). Sin compensar, a 20 kHz las corrientes chicas no se alcanzan (simulado: 0,25 A con 0,27 A de error; compensado 0,027 A). Con las ganancias recalculadas, la tabla corrida +-1 us da llegadas de 0,62 y 0,85 ms: el integrador corrige (tesis cap. 13).
-4. **Muestreo.** Con polaridad normal, el contador en 0 es el centro del pulso (ahi se actualiza el nivel) y en `TOP` es el centro del tiempo apagado. Un slice auxiliar sin pin (8 a 11), en modo **libre** con TOP 7499 y contador inicial 2985 = 7500-(3750+765), genera `PWM_IRQ_WRAP_1` (habilitada desde el nucleo 1) **5,1 us despues de TOP**. Con P8, a 5,1 us se suma la demora media del driver. El ISR convierte roll y pitch seguidos (2 us cada uno): quedan centrados en 6,1 us, el desfase que compensa el RC del divisor. Los 5 V se leen una vez cada 64 periodos, despues de escribir los niveles.
-5. **Tiempos.** Quedan unos 20 us hasta la actualizacion del nivel. Presupuesto del ISR: 12 us en el peor caso (2 conversiones = 4 us; 3 = 6 us), **a medir**. Cada espera del ADC esta acotada (600 ciclos; `adc_read` del SDK espera sin limite): si vence, `Falla`. El atraso se mide con el contador auxiliar: menor a 150 al entrar y a 2985 al salir. Los ISR perdidos enteros se detectan con el temporizador de 1 us. El retardo real es de 0,4 periodos, menor que el supuesto en la tesis:
+4. **Muestreo.** Con polaridad normal, el contador en 0 es el centro del pulso (ahi se actualiza el nivel) y en `TOP` es el centro del tiempo apagado. Un slice auxiliar sin pin (8 a 11), en modo **libre** con TOP 7499 y contador inicial 2985 = 7500-(3750+765), genera `PWM_IRQ_WRAP_1` (habilitada desde el nucleo 1) **5,1 us despues de TOP**.
+   **Medicion promediada (2026-12-01, reemplaza las conversiones dentro del ISR):** el ADC convierte sin parar, por turno (round robin), GP26 (roll), GP27 (pitch), GP28 (5 V) y GP29 (VSYS/3), una muestra cada 2,083 us (`adc_set_clkdiv(99)`: 100 ciclos de 48 MHz), y un canal DMA en modo continuo (`dma_encode_endless_transfer_count`) las deja en un anillo de 512 muestras alineado a 1 KB. Son 24 muestras por periodo, 6 por canal; como el anillo es multiplo de 4, la posicion `q` es del canal `q & 3`. El ISR no espera al ADC: lee la posicion de escritura del DMA y toma la media de las 24 ultimas (el periodo que termina 5,1 us despues de TOP) para `cod` de cada eje y `cod5`. La media de un periodo entero es la corriente media aunque cambie el ciclo, asi que el rizado del PWM, el RC del divisor y la demora del driver ya no dependen del instante de muestreo: este solo fija el retardo. El ruido baja: medido 0,083 A rms con una muestra (banco, Pico 2, 2026-11-30, gaussiano y sin correlacion entre muestras) y, con 6 muestras, 0,034 A si es blanco; **a medir** con `captura_vuelo_pico2.ino` (comando `a`). GP23 en 1: regulador de la Pico 2 en PWM, menos rizado en ADC_VREF (hoja de datos de la Pico 2, secc. 5.3 y 5.4). Preparado para el banco (sketch, `cv.promedio` en `Capturar_Vuelo` y `prom_adc` en el modelo), **falta el ensayo**; simulado con ruido blanco: rizado medido 0,121 -> 0,049 A y corriente real 0,043 -> 0,018 A rms, llegada 0,25 -> 0,47 ms.
+5. **Tiempos.** Quedan unos 20 us hasta la actualizacion del nivel. Presupuesto del ISR: 12 us en el peor caso, **a medir**; con la medicion promediada no hay esperas del ADC (leer 24 muestras de RAM es menos de 1 us). Controles en lugar de la espera acotada: el avance del DMA entre ISR debe ser 24 ± 4 muestras (si no, `Falla`: ADC detenido o reloj distinto de 48 MHz) y GP29 debe dar VSYS/3 (orden de canales; se comprueba en `Cero`). El atraso se mide con el contador auxiliar: menor a 150 al entrar y a 2985 al salir. Los ISR perdidos enteros se detectan con el temporizador de 1 us. El retardo real es de 0,4 periodos, menor que el supuesto en la tesis:
 
 | Retardo muestra-nivel | Margen de fase / ganancia | Con L -30 % |
 |---|---|---|
 | 20 us (normal) | 71,3° / 15,7 dB | 69,4° / 12,8 dB |
 | 50 us (supuesto en la tesis) | 60,8° / 10,2 dB | 54,5° / 7,4 dB |
 | 70 us (si se pierde la actualizacion) | 54,2° / 8,5 dB | 45,6° / 5,8 dB |
+
+Con la medicion promediada (`Estabilidad_Control.m`, seccion "Medicion promediada"; la media de un periodo equivale a 25 us mas de retardo):
+
+| Medicion, 20 us antes del nivel | L 0,936 mH | L 0,80 mH | L 0,50 mH (LCR) |
+|---|---|---|---|
+| Una muestra | 71,4° / 15,4 dB | 69,7° / 14,1 dB | 60,7° / 10,2 dB |
+| **Media de 1 periodo (elegida)** | 62,6° / 11,1 dB | 59,6° / 9,8 dB | 44,9° / 6,0 dB |
+| Media de 2 periodos (descartada) | 54,3° / 9,0 dB | 50,1° / 7,7 dB | 31,5° / 4,0 dB |
+
+La media de 1 periodo deja el margen que ya suponia la tesis (60,8° / 10,2 dB) y la llegada sigue muy por debajo de 2 ms.
 
 6. **Binario en RAM** (`pico_set_binary_type(myk_corriente copy_to_ram)`; hoy el binario ocupa unos 61 KB): `__not_in_flash_func` solo no alcanza, porque con `-Os` quedan en flash funciones en linea, `memcpy` y `memset`. Literales `float` con sufijo `f`. Verificar lectura y escritura de la EEPROM emulada y el `.map`. `multicore_launch_core1` bloquea por FIFO: lanzarlo despues de `watchdogBegin`.
    **Guardado en flash:** solo con el nucleo 1 ya listo. El nucleo 0 pide apagado y espera confirmacion (hasta 5 ms); EN queda en 0 hasta terminar. Sin confirmacion: `menu.finishSave(false)` (si no, `savePending()` se repite para siempre) y falla. Durante el guardado rige `YOKE_WDT_FLASH_MS`, y el plazo de comando no cuenta porque el estado es `Apagado`.
@@ -44,7 +55,7 @@ Los numeros marcados (*) son hipotesis o salen del motor solo: se recalculan con
 ## 2. Algoritmo por eje (cada 50 us)
 
 ```
-i    = dir * (cod/cod5 - r0) * 50          // A. r0 = promedio de cod/cod5 en el cero; ratiometrico: se cancelan Vref, k_div y V5
+i    = dir * (cod/cod5 - r0) * 50          // A. cod y cod5: medias del ultimo periodo (6 muestras). r0 = promedio de cod/cod5 en el cero; ratiometrico: se cancelan Vref, k_div y V5
 Iref = clamp(u,±220/255)*I_FS ; Iref = clamp(Iref, ±I_perm)     // I_perm sale de I2t
 e    = Iref - i
 v    = Kp*e + x ;  vs = clamp(v, ±Vmax)                          // Vmax = 220/255*24 V
@@ -70,6 +81,7 @@ nivel = round(|vs|/24*3750) ; signo elige la rama, la otra en 0  // valido desde
 `Apagado` (EN en 0, niveles 0) -> `Cero` -> `Listo` -> `Activo`; `Falla` desde cualquiera.
 
 - **Cero:** EN en 0, descartar 5 ms y tomar 2000 muestras por eje (100 ms). Valido si `r0` esta a menos de 1,0 A de 0,5 (divisores de 1 % admiten hasta 0,41 A) y el desvio es menor a 0,20 A. Si no, `Falla`. Se repite al salir de `Apagado`; nunca con EN en 1.
+- **Seguimiento del cero (2026-12-01):** con EN en 0 desde hace mas de 5 ms (la corriente se extingue con tau ~1 ms; con EN en 0 el puente no conduce aunque el motor gire, salvo que la FCEM supere el bus), cada periodo `r0 += (cod/cod5 - r0)/2000` (filtro de 0,1 s), con los mismos limites que `Cero`. Asi el cero se corrige cada vez que el eje queda sin fuerza (simulador en pausa, FFB apagado, menu) y no solo al encender. Con EN en 1 no se toca: con corriente circulando no se puede distinguir el cero. Las derivas de los 5 V las cancela la medicion ratiometrica; queda la del propio ACS712 (temperatura), que se mide en banco con `cero_deriva_A` de `captura_vuelo_pico2.ino` en una corrida larga.
 - **SinPotencia (no enclavado):** 24 V apagados con USB conectado es un uso normal. v saturada mas de 5 ms, |i| promedio < 0,3 A y |Iref| > 0,3 A: `x = 0`, EN en 0 y reintento cada 1 s. Evita acumular 20,7 V y el golpe al encender la fuente. Lo mejor es medir los 24 V (decision 11.4).
 - **Activo:** `x` en 0 al entrar; EN en 1 con nivel 0.
 - **Sin comando nuevo:** 6 ms -> `Iref = 0`; 20 ms -> `Apagado`.

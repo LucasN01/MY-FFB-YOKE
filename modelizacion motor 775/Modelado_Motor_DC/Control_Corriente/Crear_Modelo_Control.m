@@ -128,6 +128,7 @@ set_param(m,'SolverType','Variable-step','Solver','ode45','MaxStep','Ts/50','Rel
     'InitFcn','if ~exist(''Kp'',''var'') || ~exist(''cmd_ws'',''var''), Parametros_Control; end', ...
     'ReturnWorkspaceOutputs','off','SignalLogging','off');
 save_system(m,f); fprintf('Creado %s\n',f);
+Agregar_Promedio_ADC(m);            % medicion promediada (prom_adc)
 close_system('MotorModeloFFB',0);   % solo se leyo
 
 function borrar_contenido(s)

@@ -8,7 +8,9 @@ eje_trabado    = true;    % true = rotor trabado; false = rotor libre
 usar_conmutado = 1;       % 1 = PWM conmutado; 0 = tension promediada (k_PWM del apunte, mas rapido)
 usar_FCEM      = 0;       % 1 = prealimentar Ka*w con la velocidad del encoder
 antiwindup     = 1;       % 1 = recalculo; 0 = sin anti-windup
-ruido_A        = 0.05;    % A rms del ACS712 (supuesto); 0 = sin ruido
+ruido_A        = 0.05;    % A rms del ACS712 en una muestra del ADC (supuesto); 0 = sin ruido
+prom_adc       = 0;       % 1 = corriente = media del periodo de PWM (ADC continuo de la Pico 2); 0 = una muestra
+n_prom         = 6;       % muestras de cada canal por periodo con el promedio (ruido / sqrt(n_prom))
 t_perdido      = 0;       % s de pulso que pierde el driver por periodo, ademas de la curva medida
 usar_driver    = 1;       % 1 = curva medida del BTS7960 (driver_bts7960.m); 0 = driver ideal
 usar_comp      = 1;       % 1 = el controlador compensa la curva (pide el pulso que da el efectivo buscado)
