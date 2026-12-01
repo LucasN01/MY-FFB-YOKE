@@ -276,7 +276,7 @@ El ACS712 de 20 A entrega 2.5 V $\pm$ 0.1 V/A con alimentación de 5 V \cite{acs
 
 \subsection{Modelo de Simulink}
 \label{sec:cc_simulink}
-El modelo \code{Control_Corriente_FFB.slx} (carpeta \code{modelizacion motor 775/Modelado_Motor_DC/Control_Corriente}) toma una copia del subsistema \emph{Motor DC} validado en la Subsección~\ref{sec:motor775_validacion} y cierra el lazo a su alrededor. \code{MotorModeloFFB.slx} no se modificó. El modelo se genera con el script \code{Crear_Modelo_Control.m}, de modo que la construcción es reproducible.
+El modelo \code{Control_Corriente_FFB.slx} (carpeta \code{modelizacion motor 775/Modelado_Motor_DC/Control_Corriente}) toma una copia del subsistema \emph{Motor DC} validado en la Subsección~\ref{sec:motor775_validacion} y cierra el lazo a su alrededor. \code{MotorModeloFFB.slx} no se modificó. El modelo se genera con el script \code{Crear_Modelo_Control.m}, de modo que la construcción es reproducible. Para comparar con los ensayos en banco hay además una versión de los mismos bloques agrupada en subsistemas (Subsección~\ref{sec:cc_simple}).
 
 \textbf{Lectura de la Figura~\ref{fig:cc_modelo}.} La señal recorre el diagrama de izquierda a derecha y vuelve por el sensor. La tabla siguiente explica cada bloque, su parámetro y el motivo por el que está.
 
@@ -389,7 +389,8 @@ Archivo & Función\\\midrule
 \code{driver_bts7960.m} & Curva medida del driver: pulso pedido y pulso efectivo\\
 \code{Frecuencia_PWM.m} & Compara 5, 10 y 20 kHz con el driver ideal, la curva medida y la compensación (Subsección~\ref{sec:cc_driver})\\
 \code{Capturar_Vuelo.m}, \code{Comparar_Vuelo.m}, \code{Figuras_Banco.m} & Ensayo en banco con comandos cada 2 ms, comparación con \code{Control_Corriente_Medicion.slx} y figuras (Subsección~\ref{sec:cc_banco})\\
-\code{Figuras_Banco_PI.m} & Figuras de la compensación y del lazo de corriente en el Pro Micro (Subsección~\ref{sec:cc_banco_pi})\\\bottomrule
+\code{Figuras_Banco_PI.m} & Figuras de la compensación y del lazo de corriente en el Pro Micro (Subsección~\ref{sec:cc_banco_pi})\\
+\code{Control_Corriente_Simple.slx}, \code{Crear_Modelo_Simple.m}, \code{Parametros_Simple.m}, \code{Simular_Simple.m}, \code{Figuras_Simple.m} & Modelo simplificado que compara la medida con el modelo con PI y sin control: generación, parámetros, simulación y figuras (Subsección~\ref{sec:cc_simple})\\\bottomrule
 \end{tabular}
 \end{center}
 Se usan MATLAB R2021a, Simulink y Control System Toolbox (\code{tf}, \code{c2d}, \code{pid}, \code{margin}, \code{stepinfo}, \code{rlocus} y \code{freqresp}) \cite{mathworks_control}. El cálculo central es:
@@ -741,6 +742,74 @@ Con menos ruido, el criterio de llegada deja de contar como fallas los apartamie
 \textbf{Cero del sensor.} Antes, el cero se medía solo al comienzo de cada segmento. Con la medición continua, el programa lo corrige solo mientras el driver está deshabilitado desde hace más de 5 ms. En ese estado no circula corriente: la eléctrica se extingue con $\tau_e \approx 1$ ms, y el puente deshabilitado no conduce mientras la fuerza contraelectromotriz no supere la tensión de la fuente. La corrección usa un filtro de 0.1 s. Entre segmentos consecutivos, separados unos 3 s, el cero se corrió siempre en el mismo sentido, de $-0.015$ a $-0.048$ A, unos 0.12 A en cada corrida de cinco segmentos. El firmware aplicará la misma corrección cada vez que un eje quede sin fuerza. La deriva con el driver habilitado durante mucho tiempo queda por medir.
 
 \textbf{Conclusión.} El lazo diseñado, ejecutado con la corriente real del motor y el driver BTS7960, cumple el requisito: la corriente llega dentro de los 2 ms y se mantiene a unos 0.03 A de la referencia, y el modelo con PI reproduce la medida con 0.08 a 0.15 A de diferencia. En el Pro Micro el cálculo queda al límite del tiempo disponible cuando la salida satura; en la Pico 2, la placa del yoke, sobra más del 40\% del período y no hay retardos adicionales. El ruido de la medida con el conversor de la Pico 2 se redujo de 0.080 a 0.035 A rms con la media de cada período, y así el 100\% de los saltos llega dentro de los 2 ms, con 0.79 ms de media. La corriente máxima medida quedó 0.16 A por encima de la máxima pedida y lejos del corte. El costo del promedio en el banco es un sobrepaso mayor al bajar la corriente, que el firmware, con su instante de lectura, debería compensar.
+
+\subsection{Modelo simplificado para comparar con el ensayo}
+\label{sec:cc_simple}
+\textbf{Objetivo.} \code{Control_Corriente_FFB.slx} y su copia para el banco, \code{Control_Corriente_Medicion.slx}, muestran todos los bloques en un mismo nivel (Figura~\ref{fig:cc_modelo}), y la copia para el banco simula el PI o el lazo abierto según la variable \code{usar_banco}, nunca los dos a la vez. Para leer un ensayo de un vistazo se armó \code{Control_Corriente_Simple.slx}, que agrupa los mismos bloques en subsistemas y muestra juntas la corriente, el torque y la velocidad medidos y los de los dos modelos. Lo genera el script \code{Crear_Modelo_Simple.m}, que copia los bloques de \code{Control_Corriente_Medicion.slx} sin modificarlos; ese modelo no se modificó.
+
+\textbf{Lectura de la Figura~\ref{fig:cc_simple_modelo}.} El nivel superior tiene tres bloques y tres osciloscopios:
+\begin{center}
+\begin{tabular}{p{0.17\textwidth}p{0.43\textwidth}p{0.30\textwidth}}\toprule
+Bloque & Contiene & Salidas\\\midrule
+\emph{Ensayo medido} & Los datos de la captura: comandos (\code{cmd_ws}) con el recorte, \emph{I\_FS} y el paso de 2 ms a $T_s$; ciclo de trabajo enviado al driver (\code{duty_ws}); corriente medida (\code{imed_ws}); velocidad medida (\code{w_med_ws}) & $I^*$, tensión enviada al banco ($d\,V_{bus}$), corriente medida, torque medido $K_t\,i$ y velocidad medida\\
+\emph{Modelo con PI} & \emph{Controlador PI} (error, PI con anti-windup, retardo de cálculo y la prealimentación de la fuerza contraelectromotriz, desactivada), \emph{Driver + motor} y \emph{Sensor ACS712 + ADC} & Corriente, torque $K_t\,i$ y velocidad del modelo en lazo cerrado\\
+\emph{Modelo sin control} & El mismo \emph{Driver + motor}, alimentado con el ciclo de trabajo que se envió al banco y sin la compensación del driver, porque ese pulso ya fue calculado con ella o sin ella & Corriente, torque y velocidad del modelo en lazo abierto\\
+\emph{Corriente}, \emph{Torque}, \emph{Velocidad} & Osciloscopios con las señales superpuestas y rotuladas; guardan lo que muestran en \code{sc_corriente}, \code{sc_torque} y \code{sc_velocidad} & ---\\\bottomrule
+\end{tabular}
+\end{center}
+El torque es el electromagnético en el eje del motor, $K_t\,i$ con $K_t = 0.0225$ N$\cdot$m/A; las capturas son sin reductora. El torque medido es la corriente medida multiplicada por la misma constante, no una medición con celda de carga.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figuras/control_corriente/simple_modelo.png}
+\caption{Nivel superior de \code{Control_Corriente_Simple.slx}: datos del ensayo, modelo con PI, modelo sin control y osciloscopios.}
+\label{fig:cc_simple_modelo}
+\end{figure}
+
+\textbf{Lectura de las Figuras~\ref{fig:cc_simple_con_pi} y~\ref{fig:cc_simple_driver}.} Dentro de \emph{Modelo con PI}, la referencia entra al \emph{Controlador PI}, que entrega la tensión pedida; \emph{Driver + motor} la convierte en corriente y velocidad, y el sensor devuelve la corriente medida al controlador. La velocidad vuelve al controlador solo para la prealimentación de la fuerza contraelectromotriz. \emph{Driver + motor} contiene el bloque \emph{BTS7960 PWM}, con la curva medida del driver y su compensación (Subsección~\ref{sec:cc_driver}), y el subsistema \emph{Motor DC} de la Sección~\ref{sec:motor775}, con el torque externo y la inercia de la carga, ambos nulos en estos ensayos. Los bloques de la tabla de la Subsección~\ref{sec:cc_simulink} están dentro de estos subsistemas, sin cambios.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{figuras/control_corriente/simple_con_pi.png}
+\caption{Subsistema \emph{Modelo con PI}: controlador, driver con motor y sensor.}
+\label{fig:cc_simple_con_pi}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.7\textwidth]{figuras/control_corriente/simple_driver_motor.png}
+\caption{Subsistema \emph{Driver + motor}, común a los dos modelos.}
+\label{fig:cc_simple_driver}
+\end{figure}
+
+\textbf{Equivalencia con el modelo de medición.} Con la captura en vacío de la Subsección~\ref{sec:cc_banco}, la corriente del modelo simplificado difiere de la de \code{Control_Corriente_Medicion.slx} en 0.0025 A rms con el PI y 0.006 A rms sin control. Para lograrlo, el paso máximo se redujo de $T_s/50$ a $T_s/200$. Con dos plantas conmutadas en el mismo modelo, el paso que elige el método de paso variable queda determinado sobre todo por la del PI, y con $T_s/50$ los flancos del PWM de la otra quedaban mal ubicados: la diferencia del lazo abierto era de 0.03 A rms. Con una sola planta, como en el modelo original, pasar de $T_s/50$ a $T_s/200$ cambia la corriente en 0.003 A rms, de modo que el paso original sigue siendo adecuado. Cada segmento tarda unos 30 s en simularse.
+
+\textbf{Velocidad medida.} Las capturas del banco no tienen encoder. La velocidad se estima en cada comando de 2 ms con la ecuación eléctrica~\eqref{eq:motor775_electrica}, a partir de la tensión media medida en bornes $\bar v$ y de la corriente medida:
+\begin{equation}
+\omega \approx \frac{\bar v - R\,\bar\imath - L\,(i_{fin} - i_{ini})/T_{cmd}}{K_e},
+\label{eq:cc_w_fcem}
+\end{equation}
+con $\bar\imath$ la corriente media del comando, $i_{ini}$ e $i_{fin}$ la primera y la última muestra, $T_{cmd} = 2$ ms y los valores de la planta del lazo ($R = 0.916\ \Omega$, $L = 0.936$ mH, $K_e = 0.0225$ V$\cdot$s/rad). Es una medición indirecta, como la velocidad estimada de la Subsección~\ref{sec:motor775_validacion}, y depende de $R$ y de la tensión medida. El divisor mide un solo borne, de modo que solo hay tensión en los comandos de ese sentido; en los demás se mantiene el valor anterior (12 de los 70 comandos en el segmento de la Figura~\ref{fig:cc_simple_vacio}). Las capturas con la Pico 2 no registran la tensión en bornes, y en ellas la velocidad medida queda en cero, que es además la real con el eje trabado. Cuando se incorpore el encoder AS5600, la velocidad medida lo reemplazará.
+
+\textbf{Lectura de la Figura~\ref{fig:cc_simple_pi}.} Es el mismo ensayo de las Figuras~\ref{fig:cc_promedio} y~\ref{fig:cc_limites}: PI en la Pico 2 con la media del período, eje trabado, perfil de peor caso, segmento 1. La corriente medida sigue a la del modelo con PI con una diferencia de 0.131 A rms, calculada como en el resto de esta sección (en los instantes de la medición, con el modelo promediado en un período de PWM y sin los dos primeros comandos). Es el valor de la tabla de la Subsección~\ref{sec:cc_banco_pi} (0.13 a 0.14 A rms). En una captura con el PI, el ciclo de trabajo registrado es el promedio de los pulsos que aplicó el PI en cada comando, de modo que el modelo sin control recibe ese promedio constante durante los 2 ms. El PI aplica al comienzo de cada salto un pulso mayor, hasta saturar, y luego lo reduce; repartido en todo el comando, ese pulso hace que la corriente del modelo sin control suba más lento y después se pase. La diferencia con la medida es de 0.63 A rms. La comparación muestra lo que aporta el lazo: con el mismo pulso medio, sin realimentación, la corriente no llega a tiempo. El torque es proporcional a la corriente, y la velocidad es nula porque el eje está trabado.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{figuras/control_corriente/simple_pi_pico2.png}
+\caption{Modelo simplificado con el ensayo del PI en la Pico 2 (media del período, eje trabado, perfil de peor caso, segmento 1): corriente y torque medidos, del modelo con PI y del modelo sin control.}
+\label{fig:cc_simple_pi}
+\end{figure}
+
+\textbf{Lectura de la Figura~\ref{fig:cc_simple_vacio}.} Es el ensayo en vacío de la Figura~\ref{fig:cc_banco_vacio}: lazo abierto, perfil de peor caso, segmento 1, con comandos negativos por el borne que mide el divisor. Aquí la medida corresponde al modelo sin control, que la sigue con 0.33 A rms, dentro del rango de 0.29 a 0.39 A informado en la Subsección~\ref{sec:cc_banco} para el modelo con la curva del driver. En los últimos 10 ms, la velocidad estimada es de 850 rpm y la del modelo sin control, de 550 rpm. La diferencia es compatible con la tensión en vacío 1.20 veces mayor que la que predice la curva del driver (Subsección~\ref{sec:cc_banco}): el modelo recibe menos tensión y gira más lento. No se verificó con un encoder. El modelo con PI no corresponde a lo ensayado: muestra qué haría el lazo con los mismos comandos. Como mantiene la corriente en la referencia sin carga que la frene, el motor acelera hasta unas 5500 rpm en 140 ms. En el yugo, la mano y la reductora limitan esa velocidad.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{figuras/control_corriente/simple_vacio.png}
+\caption{Modelo simplificado con el ensayo en vacío en lazo abierto (perfil de peor caso, segmento 1): corriente, torque y velocidad medidos y de los dos modelos. La velocidad medida se estima con la Ecuación~\eqref{eq:cc_w_fcem}.}
+\label{fig:cc_simple_vacio}
+\end{figure}
+
+\textbf{Uso.} Desde la carpeta \code{Control_Corriente}, se elige la captura y el segmento con las variables \code{archivo_vuelo} y \code{segmento} (sin definir, la captura más reciente y el segmento 1) y se ejecuta \code{Simular_Simple}, que corre \code{Parametros_Simple}, simula y grafica los tres paneles. También puede abrirse el modelo y simularlo: si faltan las variables, su función de inicio ejecuta \code{Parametros_Simple}. \code{Parametros_Simple} usa \code{Parametros_Medicion} con el PI habilitado y agrega la velocidad medida. \code{Figuras_Simple.m} genera las figuras de esta subsección.
 
 \subsection{Corriente y fuerza en la mano}
 \label{sec:cc_fuerza}
