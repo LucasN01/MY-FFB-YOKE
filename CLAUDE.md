@@ -19,7 +19,7 @@ Rules:
 - SimConnectBridge/ (puente), tests/ (pruebas C++ y del lanzador), tesis/ (LaTeX), LEEME md/ (documentacion).
 - herramientas/compilacion/: probar.ps1, Build-Pico2.ps1, Build-Bridge.ps1, Build-WaitForFlight.ps1.
 - herramientas/ensayos/: ENSAYO, CICLOS y ARRANQUE (.cmd y .ps1), BANCO.ps1, FALLA.ps1. Guardan resultados en ensayos/ de la raiz.
-- herramientas/flujo/: lanzar-codex.py, nueva-version.ps1, compilar-tesis.ps1, graphify-sync.cmd (no generan version).
+- herramientas/flujo/: lanzar-codex.py, nueva-version.ps1, compilar-tesis.ps1, subir-pdf-tesis.ps1, graphify-sync.cmd (no generan version).
 - Los scripts de herramientas/ calculan la raiz como dos niveles arriba de su carpeta y funcionan desde cualquier directorio. Los comandos de estas reglas se escriben desde la raiz y con / (sirven en PowerShell y en Git Bash).
 - Firmware: src/main.cpp y src/hal/rp2350/ (implementacion de la HAL para el RP2350); include/ (cabeceras del firmware, que tambien usan el puente y tests/ como ../include/X.h) e include/hal/ (interfaces de la HAL). Herramientas externas fuera del repo en D:/pico/ (pico-sdk, tinyusb, toolchains/pqt-gcc-5.0.0, picotool, sdk-tools).
 - Generadas e ignoradas, en la raiz: build/build-pico2*/ (MiYoke_PD.uf2/.elf/.bin/.map de cada variante), ensayos/, logs/, tmp/, graphify-out/. El build de CMake va en %TEMP%\myk (o MIYOKE_BUILD_ROOT): ruta corta por el limite MAX_PATH de Windows. Fuera de git: Prepar3D-v3/ (la configuracion de Prepar3D V3 apunta ahi: no mover) y VPforce-TelemFFB-refactor/ (referencia).
@@ -43,7 +43,7 @@ Reglas:
 - Numeracion: 1.0, 1.1 ... 1.9, 2.0, 2.1 ... (la asigna el script; no inventar numeros ni crear carpetas a mano).
 - Si el script se detiene por cambios sin commit, resolver con commit por nombre y repetir; no saltarse el script.
 - Cambios solo de documentacion (.md, .tex, .txt) no generan version.
-- Tampoco generan version (regla del usuario, 2026-10-15) las herramientas del flujo entre agentes (carpeta herramientas/flujo/: lanzar-codex.py, compilar-tesis.ps1, nueva-version.ps1, graphify-sync.cmd) ni nada dentro de tesis/ (scripts de redaccion o analisis para el PDF). Si solo cambiaron esos, se commitean por nombre y no se ejecuta nueva-version.ps1 (el script igual los ignora y no crea version). Lista elegida por el usuario. Si aparece un script nuevo que podria ser del flujo, preguntar al usuario si se excluye antes de sumarlo a la lista $flujo de nueva-version.ps1 (Codex lo anota en HANDOFF para que Claude pregunte). Los .ps1/.cmd/.py del proyecto (lanzador, Build-*, ensayos, probar.ps1, tests/) si generan version.
+- Tampoco generan version (regla del usuario, 2026-10-15) las herramientas del flujo entre agentes (carpeta herramientas/flujo/: lanzar-codex.py, compilar-tesis.ps1, subir-pdf-tesis.ps1, nueva-version.ps1, graphify-sync.cmd) ni nada dentro de tesis/ (scripts de redaccion o analisis para el PDF). Si solo cambiaron esos, se commitean por nombre y no se ejecuta nueva-version.ps1 (el script igual los ignora y no crea version). Lista elegida por el usuario. Si aparece un script nuevo que podria ser del flujo, preguntar al usuario si se excluye antes de sumarlo a la lista $flujo de nueva-version.ps1 (Codex lo anota en HANDOFF para que Claude pregunte). Los .ps1/.cmd/.py del proyecto (lanzador, Build-*, ensayos, probar.ps1, tests/) si generan version.
 - Para volver atras: git checkout Vx.y, o restaurar desde MiYoke_PD_VERSIONES\Vx_y.
 - El agente revisor no crea versiones (no edita codigo).
 
