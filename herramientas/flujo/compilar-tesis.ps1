@@ -4,13 +4,16 @@
 # - Si hay latexmk instalado: compila de verdad en tmp\tesis-build.
 # - Si no: chequeo estatico (\input existentes, llaves, \begin/\end,
 #   \label duplicados, \ref sin \label).
-# -CopiarPdf: si compila bien, copia (sobreescribe) el PDF junto al .tex principal.
-# Uso: powershell -ExecutionPolicy Bypass -File herramientas/flujo/compilar-tesis.ps1 [-Archivo tesis\main.tex] [-MaxErrores 15] [-CopiarPdf]
+# -CopiarPdf: si compila bien, copia (sobreescribe) el PDF junto al .tex principal y, para
+#   tesis\main.tex, lo sube a GitHub con subir-pdf-tesis.ps1 (solo el PDF, a origin/master).
+# -SinSubir: con -CopiarPdf, copia el PDF pero no lo sube.
+# Uso: powershell -ExecutionPolicy Bypass -File herramientas/flujo/compilar-tesis.ps1 [-Archivo tesis\main.tex] [-MaxErrores 15] [-CopiarPdf] [-SinSubir]
 
 param(
     [string]$Archivo = "tesis\main.tex",
     [int]$MaxErrores = 15,
-    [switch]$CopiarPdf
+    [switch]$CopiarPdf,
+    [switch]$SinSubir
 )
 
 $ErrorActionPreference = "Stop"
@@ -44,6 +47,11 @@ if ($latexmk) {
             catch { Write-Output "FALLO al copiar el PDF junto a $Archivo (esta abierto en un visor?). PDF en tmp\tesis-build"; exit 1 }
         }
         Write-Output "OK compilacion latexmk ($refs referencias indefinidas, $ignorados errores ignorados por LaTeX). PDF en $destino"
+        # Pedido del usuario (2026-11-30): el main.pdf copiado se sube siempre a GitHub (origin/master)
+        if ($CopiarPdf -and -not $SinSubir -and $Archivo -eq "tesis\main.tex") {
+            & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'subir-pdf-tesis.ps1')
+            exit $LASTEXITCODE
+        }
         exit 0
     }
     Write-Output "FALLO compilacion latexmk (codigo $codigo):"
